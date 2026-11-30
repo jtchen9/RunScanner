@@ -47,12 +47,14 @@ class TrafficTests(unittest.TestCase):
     def test_directions_and_ax210_binding(self):
         addresses = json.dumps([{'addr_info': [{'family': 'inet', 'scope': 'global', 'local': '192.0.2.3'}]}])
         with patch.object(m.subprocess, 'check_output', return_value=addresses):
-            upload, meta = m._prepare(ARGS)
-            download, _ = m._prepare({**ARGS, 'reverse': False})
-        self.assertNotIn('-R', upload)
-        self.assertIn('-R', download)
-        self.assertEqual(upload[upload.index('-B') + 1], '192.0.2.3')
-        self.assertFalse(meta['iperf_reverse'])
+            for protocol in ('tcp', 'udp'):
+                for reverse in (True, False):
+                    with self.subTest(protocol=protocol, reverse=reverse):
+                        cmd, meta = m._prepare({**ARGS, 'protocol': protocol, 'reverse': reverse})
+                        self.assertEqual('-R' in cmd, not reverse)
+                        self.assertEqual(cmd[cmd.index('--bind-dev') + 1], 'ax210')
+                        self.assertEqual(cmd[cmd.index('-B') + 1], '192.0.2.3')
+                        self.assertEqual(meta['iperf_reverse'], not reverse)
     def test_nonblocking_duplicate_and_durable_result(self):
         command = self.fake_prepare('import time; time.sleep(.2); print(\'{"end": {}}\')')
         with patch.object(m, '_prepare', return_value=command):

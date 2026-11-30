@@ -114,7 +114,7 @@ def _prepare(args):
     if not ips:
         raise ValueError("AX210 has no IPv4 address")
     cmd = [TRAFFIC_IPERF3_BIN, "-4", "-c", host, "-p", str(port),
-           "-B", ips[0], "-t", str(duration), "-i", str(interval),
+           "--bind-dev", iface, "-B", ips[0], "-t", str(duration), "-i", str(interval),
            "--tos", str(AC_TO_TOS[ac]), "-J"]
     if not reverse:
         cmd.append("-R")
