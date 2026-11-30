@@ -1,0 +1,274 @@
+"""One bounded passive survey with native-control preflight and AX210 restoration."""
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import socket
+import tempfile
+import time
+from urllib.parse import urlparse
+import zipfile
+
+from ax210_radio import RadioLease
+from .capture import Collector, enabled_frequencies, run, utc
+from .results import analyze
+
+BASE = Path(__file__).resolve().parents[1]
+NET = Path('/sys/class/net')
+
+
+def validate(cfg):
+    cfg = dict(cfg)
+    if not 1 <= cfg['dwell_seconds'] <= 10:
+        raise ValueError('Use dwell_seconds between 1 and 10')
+    if not 5 <= cfg['monitor_seconds'] <= 180:
+        raise ValueError('Use a monitor_seconds budget between 5 and 180')
+    if not 16 <= cfg['session_mb'] <= 256 or cfg['min_free_mb'] < 512:
+        raise ValueError('Use 16..256 MiB capture limit and at least 512 MiB free reserve')
+    plan = cfg['profiles']
+    if not isinstance(plan, list) or not 1 <= len(plan) <= 64:
+        raise ValueError('Provide 1..64 explicit receiver profiles')
+    seen = set()
+    for p in plan:
+        if set(p) != {'primary_mhz', 'width_mhz', 'center_mhz'} or any(type(v) is not int for v in p.values()):
+            raise ValueError('Each profile requires integer primary_mhz, width_mhz, center_mhz')
+        f, w, c = p['primary_mhz'], p['width_mhz'], p['center_mhz']
+        if w not in (20, 40, 80, 160) or f not in range(c - w // 2 + 10, c + w // 2, 20):
+            raise ValueError('Invalid primary / width / center combination')
+        key = (f, w, c)
+        if key in seen:
+            raise ValueError('Duplicate capture profile')
+        seen.add(key)
+    if cfg['monitor_seconds'] < len(plan) * cfg['dwell_seconds']:
+        raise ValueError('Capture time budget is smaller than total dwell time')
+    cfg['root'] = Path(cfg['root']).resolve()
+    return cfg
+
+
+def ipv4_addresses(collector, iface):
+    rows = json.loads(collector.checked(['ip', '-j', '-4', 'addr', 'show', 'dev', iface]))
+    return [a['local'] for r in rows for a in r.get('addr_info', [])
+            if a.get('family') == 'inet' and a.get('scope') == 'global']
+
+
+def nm_snapshot(collector):
+    iface = collector.iface
+    text = collector.checked(['nmcli', '-g', 'GENERAL.STATE', 'device', 'show', iface])
+    match = re.match(r'\s*(\d+)', text)
+    if not match:
+        raise RuntimeError('Cannot determine NetworkManager state')
+    managed = int(match[1]) != 10
+    link = collector.checked(['iw', 'dev', iface, 'link'])
+    connected = re.search(r'Connected to ([0-9a-f:]{17})', link, re.I)
+    active = collector.checked(['nmcli', '-t', '-f', 'UUID,DEVICE', 'connection', 'show', '--active'])
+    uuids = [line.split(':', 1)[0] for line in active.splitlines()
+             if ':' in line and line.split(':', 1)[1] == iface]
+    if len(uuids) > 1 or (connected and (not managed or len(uuids) != 1)):
+        raise RuntimeError('AX210 active connection cannot be restored unambiguously')
+    return {'nm_managed': managed, 'connection_uuid': uuids[0] if uuids else None,
+            'connected': bool(connected), 'bssid': connected[1].lower() if connected else None,
+            'up': bool(int((NET / iface / 'flags').read_text(), 16) & 1),
+            'addresses': ipv4_addresses(collector, iface),
+            'info': collector.checked(['iw', 'dev', iface, 'info'])}
+
+
+def control_preflight(collector):
+    names = [p.name for p in NET.iterdir() if (p / 'device/driver').resolve().name == 'brcmfmac']
+    if len(names) != 1:
+        raise RuntimeError('Expected exactly one native brcmfmac control interface')
+    iface = names[0]
+    link = collector.checked(['iw', 'dev', iface, 'link'])
+    if not re.search(r'Connected to ', link):
+        raise RuntimeError('Native control Wi-Fi is not associated; AX210 left unchanged')
+    addresses = ipv4_addresses(collector, iface)
+    if not addresses:
+        raise RuntimeError('Native control Wi-Fi has no IPv4; AX210 left unchanged')
+    url = urlparse((BASE / 'nms_base.txt').read_text().strip())
+    if url.scheme not in ('http', 'https') or not url.hostname:
+        raise RuntimeError('Cannot read the current NMS endpoint')
+    # Current robots register to the NMS LAN IPv4 literal. Never guess a route
+    # or substitute a cached endpoint when registration is still in progress.
+    host = str(ipaddress.IPv4Address(url.hostname))
+    port = url.port or (443 if url.scheme == 'https' else 80)
+    route = json.loads(collector.checked(['ip', '-j', '-4', 'route', 'get', host,
+                                         'ipproto', 'tcp', 'dport', str(port)]))
+    if not route or route[0].get('dev') != iface:
+        raise RuntimeError('NMS traffic does not route through native Wi-Fi; AX210 left unchanged')
+    source = route[0].get('prefsrc') or route[0].get('src')
+    if source not in addresses:
+        raise RuntimeError('NMS route does not select a native-Wi-Fi source address')
+    return {'iface': iface, 'mac': (NET / iface / 'address').read_text().strip(),
+            'addresses': addresses, 'nms_host': host, 'nms_port': port, 'route': route,
+            'link': link}
+
+
+class SurveyCollector(Collector):
+    def command(self, args, **kwargs):
+        result = run(args, **kwargs)
+        try:
+            with self.events.open('a') as output:
+                output.write(json.dumps({'time_utc': utc(), **result}) + '\n')
+        except OSError as exc:
+            # A failed diagnostic write must never prevent radio restoration.
+            if not hasattr(self, 'log_errors'):
+                self.log_errors = []
+            self.log_errors.append(str(exc))
+        return result
+
+    def disconnect_and_capture(self, report):
+        original = report['connection_before']
+        touched = False
+        try:
+            # Persist restoration information before the first mutating command.
+            report['phase'] = 'disconnecting_ax210'
+            self.save(report)
+            touched = True
+            if original['nm_managed']:
+                self.checked(['nmcli', 'device', 'set', self.iface, 'managed', 'no'])
+            # The existing capture engine requires a disconnected managed netdev.
+            for _ in range(15):
+                if 'Not connected.' in self.checked(['iw', 'dev', self.iface, 'link']):
+                    break
+                time.sleep(.2)
+            else:
+                raise RuntimeError('AX210 did not disconnect in time')
+            report['phase'] = 'capturing'
+            self.save(report)
+            super().monitor(report)
+        finally:
+            if touched:
+                previous = {s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGTERM)}
+                try:
+                    self.restore_connection(report, original)
+                finally:
+                    for sig, handler in previous.items():
+                        signal.signal(sig, handler)
+
+    def restore_connection(self, report, original):
+        report['phase'] = 'restoring_ax210'
+        results = []
+        # The engine normally removes its monitor in finally. Retry deletion if
+        # it still exists; never remove another interface or reload a driver.
+        mon = report.get('monitor_interface')
+        if mon and (NET / mon).exists():
+            results.append(self.command(['iw', 'dev', mon, 'del']))
+        results.append(self.command(['ip', 'link', 'set', 'dev', self.iface,
+                                     'up' if original['up'] else 'down']))
+        if original['nm_managed']:
+            results.append(self.command(['nmcli', 'device', 'set', self.iface, 'managed', 'yes']))
+        if original['connected']:
+            results.append(self.command(['nmcli', '--wait', '20', 'connection', 'up',
+                                         'uuid', original['connection_uuid'], 'ifname', self.iface], timeout=25))
+        report['connection_restore_commands'] = results
+        report['restore_ok'] = False
+        try:
+            after = nm_snapshot(self)
+            report['connection_after'] = after
+            report['restore_ok'] = (all(r['rc'] == 0 for r in results)
+                                    and after['nm_managed'] == original['nm_managed']
+                                    and after['up'] == original['up']
+                                    and after['connected'] == original['connected']
+                                    and re.search(r'^\s*type managed\s*$', after['info'], re.M) is not None
+                                    and (not mon or not (NET / mon).exists())
+                                    and (not original['connected'] or
+                                         (after['connection_uuid'] == original['connection_uuid'] and bool(after['addresses']))))
+        except Exception as exc:
+            report['restore_error'] = str(exc)
+        self.save(report)
+
+
+def archive(folder):
+    path = Path(str(folder) + '.zip')
+    with zipfile.ZipFile(path, 'x', zipfile.ZIP_DEFLATED) as output:
+        for file in sorted(folder.iterdir()):
+            if file.is_file():
+                output.write(file, file.name)
+    if os.environ.get('SUDO_UID') and os.geteuid() == 0:
+        os.chown(path, int(os.environ['SUDO_UID']), int(os.environ['SUDO_GID']))
+    return path
+
+
+def run_survey(cfg):
+    cfg = validate(cfg)
+    if os.geteuid() != 0:
+        raise RuntimeError('Run this manual monitor survey with sudo')
+    for tool in ('ip', 'iw', 'nmcli', 'tcpdump'):
+        if not shutil.which(tool):
+            raise RuntimeError(f'Required tool missing: {tool}')
+    cfg['root'].mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(cfg['root']).free < cfg['min_free_mb'] * 1024**2:
+        raise RuntimeError('Insufficient free disk space')
+    report = None
+    with RadioLease('scan') as lease:
+        collector = SurveyCollector({**cfg, 'pass_fds': lease.pass_fds})
+        collector.session = Path(tempfile.mkdtemp(prefix='monitor_' + socket.gethostname() + '_', dir=cfg['root']))
+        collector.events = collector.session / 'commands.jsonl'
+        report = {'schema': 'ax210-monitor-survey-1', 'hostname': socket.gethostname(),
+                  'iface': collector.iface, 'phy': collector.phy, 'started_utc': utc(),
+                  'status': 'preflight', 'phase': 'preflight', 'captures': [],
+                  'requested_profiles': cfg['profiles'], 'plan': [], 'skipped_profiles': [],
+                  'attempted_profiles': 0, 'restore_ok': None,
+                  'normalization_applied': False, 'config': {k: str(v) if isinstance(v, Path) else v for k, v in cfg.items()}}
+        start_epoch, start_mono = time.time(), time.monotonic()
+        try:
+            report['control_before'] = control_preflight(collector)
+            report['ax210_mac'] = (NET / collector.iface / 'address').read_text().strip()
+            try:
+                report['robot_name'] = (BASE / 'scanner_name.txt').read_text().strip()
+            except OSError:
+                report['robot_name'] = None
+            report['connection_before'] = nm_snapshot(collector)
+            collector.ensure_dedicated()
+            phy = collector.checked(['iw', 'phy', collector.phy, 'info'])
+            (collector.session / 'phy_before.txt').write_text(phy)
+            (collector.session / 'reg_before.txt').write_text(collector.checked(['iw', 'reg', 'get']))
+            enabled = enabled_frequencies(phy)
+            for p in cfg['profiles']:
+                c, w = p['center_mhz'], p['width_mhz']
+                if all(f in enabled for f in range(c - w // 2 + 10, c + w // 2, 20)):
+                    report['plan'].append(p)
+                else:
+                    report['skipped_profiles'].append({**p, 'reason': 'disabled_or_unreported_subchannel'})
+            if not report['plan']:
+                raise RuntimeError('No requested profiles are permitted by the driver')
+            print(f"Native control: {report['control_before']['iface']}; AX210: {collector.iface}", flush=True)
+            collector.disconnect_and_capture(report)
+            report['control_after'] = control_preflight(collector)
+            complete = (not report['skipped_profiles'] and not report.get('stop_reason')
+                        and len(report['captures']) == len(report['plan'])
+                        and all(c.get('tuning_verified') and c.get('capture_rc') == 0
+                                and not c.get('stop_reason') for c in report['captures']))
+            report['status'] = 'completed' if complete else 'partial'
+        except BaseException as exc:
+            report['status'] = 'interrupted' if isinstance(exc, KeyboardInterrupt) else 'failed'
+            report['error'] = f'{type(exc).__name__}: {exc}'
+        finally:
+            report['elapsed_seconds'] = time.monotonic() - start_mono
+            report['wall_clock_delta_error_seconds'] = (time.time() - start_epoch) - report['elapsed_seconds']
+            report['completed_utc'] = utc()
+            report['log_errors'] = getattr(collector, 'log_errors', [])
+            report['phase'] = 'capture_finished'
+            if report['restore_ok'] is False:
+                report['status'] = 'restore_failed'
+            collector.save(report)
+    # Decode and compress only after AX210 has been restored and its lease released.
+    try:
+        measurements = analyze(collector.session, report)
+        report['analysis_counts'] = measurements['counts']
+        report['analysis_errors'] = measurements['errors']
+        if measurements['errors'] and report['status'] == 'completed':
+            report['status'] = 'partial'
+        if not measurements['counts'].get('accepted_frames') and report['status'] == 'completed':
+            report['status'] = 'no_usable_frames'
+    except Exception as exc:
+        report['analysis_error'] = str(exc)
+        if report['status'] == 'completed':
+            report['status'] = 'analysis_failed'
+    collector.save(report)
+    output = archive(collector.session)
+    print(f"Status: {report['status']}; AX210 restored: {report['restore_ok']}", flush=True)
+    print(f'Results archive: {output}', flush=True)
+    return report['status'] == 'completed' and report['restore_ok'] is True
