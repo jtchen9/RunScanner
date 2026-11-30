@@ -1,4 +1,7 @@
 import importlib.util
+import contextlib
+import io
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -15,6 +18,29 @@ def sample(**changes):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_inspect_requests_json_from_iproute2(self):
+        output = io.StringIO()
+        def fake_run(args, **kwargs):
+            text = '[{"priority":0,"table":"local"}]' if '-j' in args else '0: from all lookup local\n'
+            return type('Result', (), {'stdout': text})()
+        with patch.object(p, 'snapshot', return_value=sample()), \
+             patch.object(p, 'run', side_effect=fake_run), \
+             patch('sys.argv', ['policy.py']), contextlib.redirect_stdout(output):
+            p.main()
+        result = json.loads(output.getvalue())
+        self.assertEqual(result['snapshot']['ip'], '192.168.11.175')
+        self.assertEqual(result['control_table'], 18100)
+
+    @unittest.skipUnless(p.shutil.which('ip'), 'iproute2 is not installed')
+    def test_rule_query_without_json_flag_returns_real_list(self):
+        try:
+            result = p.jrun(['ip', '-4', 'rule', 'show'])
+        except RuntimeError as exc:
+            if 'Cannot open netlink socket: Operation not permitted' in str(exc):
+                self.skipTest('Execution environment blocks netlink; run on Echo')
+            raise
+        self.assertIsInstance(result, list)
+
     def test_nms_url_does_not_accept_credentials_hostnames_or_ipv6(self):
         for url in ('http://user:secret@192.168.11.51:8000', 'http://host:8000',
                     'http://[::1]:8000', 'file:///etc/passwd'):

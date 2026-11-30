@@ -33,7 +33,15 @@ def run(args, *, check=True, data=None):
 
 
 def jrun(args):
-    return json.loads(run(args).stdout)
+    command = list(args)
+    if Path(command[0]).name == 'ip' and not any(
+            flag in command for flag in ('-j', '-json')):
+        command.insert(1, '-j')
+    output = run(command).stdout
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f'Expected JSON from {command!r}; received {output[:160]!r}') from exc
 
 
 def device(driver):
