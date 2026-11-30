@@ -24,6 +24,15 @@ class ScanCoordinationTests(unittest.TestCase):
         source = (ROOT / 'scan_wifi.sh').read_text()
         source = source.replace('/tmp/', str(self.output) + '/')
         source = source.replace('/opt/_RunScanner', str(self.root))
+        net = self.root / 'net'
+        device = net / 'test_ax210'
+        (device / 'wireless').mkdir(parents=True)
+        (device / 'type').write_text('1\n')
+        (device / 'device').mkdir()
+        driver = self.root / 'drivers/iwlwifi'
+        driver.mkdir(parents=True)
+        (device / 'device/driver').symlink_to(driver)
+        source = source.replace('/sys/class/net', str(net))
         (self.root / 'scan_wifi.sh').write_text(source)
         shutil.copyfile(ROOT / 'ax210_radio.py', self.root / 'ax210_radio.py')
         (self.bin / 'iw').write_text('#!/bin/sh\necho ran >> "$TEST_SCAN_CALLED"\necho test\n')

@@ -153,30 +153,18 @@ def build_status_report() -> Dict[str, Any]:
 
 
 def detect_active_wifi_iface() -> Optional[str]:
-    """
-    Return the first connected Wi-Fi interface.
-    Prefer AX210 (non-wlan0) if both exist.
-    """
-    out = _run(["iw", "dev"], timeout=1.0)
-    if not out:
-        return None
+    """Legacy wifi_status describes connected payload Wi-Fi, then native Wi-Fi.
 
-    ifaces = re.findall(r"Interface\s+(\S+)", out)
-
-    # Prefer non-wlan0 (AX210)
-    for iface in ifaces:
-        if iface != "wlan0":
+    This is association telemetry, not the interface used by the HTTP poll.
+    Match physical drivers so native wlan1 cannot be mistaken for AX210 wlan0.
+    """
+    from tools.scanner_control_wifi import control_selection
+    for driver in ("iwlwifi", "brcmfmac"):
+        iface = control_selection(driver)["interface"]
+        if iface:
             link = _run(["iw", "dev", iface, "link"], timeout=1.0)
             if "Connected to" in link:
                 return iface
-
-    # fallback to wlan0
-    for iface in ifaces:
-        if iface == "wlan0":
-            link = _run(["iw", "dev", iface, "link"], timeout=1.0)
-            if "Connected to" in link:
-                return iface
-
     return None
 
 

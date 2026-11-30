@@ -8,25 +8,28 @@ flock -n 9 || { echo "Another scanner-poller instance is running; exiting."; exi
 # -----------------------------
 
 get_ax210_iface() {
-  for iface in /sys/class/net/*; do
-    iface="$(basename "$iface")"
-    [[ "$iface" == "lo" || "$iface" == "wlan0" ]] && continue
-
-    driver_link="/sys/class/net/$iface/device/driver"
+  local device iface driver_link target found=""
+  for device in /sys/class/net/*; do
+    [[ -d "$device/wireless" && -r "$device/type" ]] || continue
+    [[ "$(cat "$device/type")" == "1" ]] || continue
+    iface="$(basename "$device")"
+    driver_link="$device/device/driver"
     if [[ -L "$driver_link" ]]; then
       target="$(readlink -f "$driver_link" || true)"
       if [[ "$target" == *"/iwlwifi" ]]; then
-        echo "$iface"
-        return 0
+        [[ -z "$found" ]] || return 1
+        found="$iface"
       fi
     fi
   done
-  return 1
+  [[ -n "$found" ]] || return 1
+  echo "$found"
 }
 
-IFACE="${IFACE:-$(get_ax210_iface || true)}"
-if [[ -z "${IFACE:-}" ]]; then
-  echo "AX210 interface not found"
+DETECTED_AX210="$(get_ax210_iface || true)"
+IFACE="${IFACE:-$DETECTED_AX210}"
+if [[ -z "$DETECTED_AX210" || "$IFACE" != "$DETECTED_AX210" ]]; then
+  echo "AX210 interface missing, ambiguous, or IFACE override is not AX210" >&2
   exit 1
 fi
 

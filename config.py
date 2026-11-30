@@ -189,45 +189,17 @@ SCANNER_NAME_FILE = BASE_DIR / "scanner_name.txt"
 LAST_REGISTER_FILE = BASE_DIR / "last_register.json"
 
 def get_reg_iface() -> str:
-    from pathlib import Path
-    import os
-
+    # AP registration retains its WAN identity; robots use physical native Wi-Fi.
     if Path("/sys/class/net/wan").exists():
         return "wan"
-
-    for iface in os.listdir("/sys/class/net"):
-        if iface == "lo" or "." in iface:
-            continue
-        driver_link = f"/sys/class/net/{iface}/device/driver"
-        target = os.path.realpath(driver_link) if os.path.islink(driver_link) else ""
-        if target.endswith("iwlwifi"):
-            continue
-        if iface.startswith("wlan") or iface.startswith("wl"):
-            return iface
-
-    return "wlan0"
+    from tools.scanner_control_wifi import control_selection
+    return control_selection("brcmfmac")["interface"] or ""
 
 
 def get_ax210_iface() -> str:
-    """
-    Detect AX210 interface via iwlwifi driver.
-    Returns interface name or "" if not found.
-    """
-    try:
-        import os
-        for iface in os.listdir("/sys/class/net"):
-            if iface in ("lo", "wlan0"):
-                continue
-
-            driver_link = f"/sys/class/net/{iface}/device/driver"
-            if os.path.islink(driver_link):
-                target = os.path.realpath(driver_link)
-                if target.endswith("iwlwifi"):
-                    return iface
-    except Exception:
-        pass
-
-    return ""
+    """Select the unique physical iwlwifi interface regardless of its name."""
+    from tools.scanner_control_wifi import control_selection
+    return control_selection("iwlwifi")["interface"] or ""
 
 
 def get_mac_address() -> str:
