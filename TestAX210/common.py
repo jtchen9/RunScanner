@@ -32,6 +32,12 @@ def setup():
 @contextlib.contextmanager
 def scanner_lock():
     import fcntl  # Linux-only operation; keep offline imports usable on Windows.
+    import sys
+    # Tests may import production coordination; production never imports TestAX210.
+    base = str(Path(__file__).resolve().parents[1])
+    if base not in sys.path:
+        sys.path.insert(0, base)
+    from ax210_radio import RadioLease
     path = Path('/opt/_RunScanner/.cache/scanner-poller.lock')
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a') as f:
@@ -39,7 +45,8 @@ def scanner_lock():
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError('scanner-poller or another capture is running. Stop it first.')
-        yield
+        with RadioLease('scan'):
+            yield
 
 
 def session(root, role):

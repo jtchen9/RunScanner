@@ -60,7 +60,8 @@ def exec_scan_once() -> Tuple[bool, str]:
         )
         if cp.returncode == 0:
             return True, "scan_once ok"
+        if cp.returncode == 75:
+            return False, "scan_once deferred: AX210 busy with traffic or another scan; no new result"
         return False, f"scan_once rc={cp.returncode} stderr={((cp.stderr or '')[:200]).strip()}"
     except Exception as e:
         return False, f"scan_once exception: {type(e).__name__}: {e}"
-    

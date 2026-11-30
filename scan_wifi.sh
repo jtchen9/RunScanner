@@ -56,7 +56,8 @@ scan_once() (
 
   # timeout controls the worker process group. Keep the worker shell around
   # through TERM if a pipeline member needs the subsequent KILL.
-  if "$TIMEOUT_BIN" --kill-after=3s "${SCAN_TIMEOUT_SEC}s" \
+  if /usr/bin/python3 /opt/_RunScanner/ax210_radio.py scan -- \
+      "$TIMEOUT_BIN" --kill-after=3s "${SCAN_TIMEOUT_SEC}s" \
       /bin/bash -o pipefail -c '
         trap ":" TERM
         "$1" dev "$2" scan 2>/tmp/iw_err.txt | /usr/bin/python3 "$3" "$4" "$5"
@@ -71,6 +72,7 @@ scan_once() (
   else
     rc=$?
     case "$rc" in
+      75) echo "SCAN_DEFERRED iface=$IFACE: AX210 busy; no new scan result" >&2 ;;
       124) echo "SCAN_TIMEOUT iface=$IFACE limit=${SCAN_TIMEOUT_SEC}s; result discarded" >&2 ;;
       137) echo "SCAN_KILLED iface=$IFACE rc=137 (forced kill); result discarded" >&2 ;;
       *)   echo "SCAN_FAILED iface=$IFACE rc=$rc; see /tmp/iw_err.txt" >&2 ;;

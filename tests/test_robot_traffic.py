@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import ax210_radio
 config = types.ModuleType('config')
 config.TRAFFIC_STATE_DIR = Path('/unused')
 config.TRAFFIC_IPERF3_BIN = '/usr/bin/iperf3'
@@ -26,12 +28,16 @@ ARGS = dict(session_id='S1', server_host='example.test', server_port=5201,
             duration_sec=180, report_interval_sec=60, reverse=True,
             protocol='udp', ac='bk', bitrate='5M', packet_size=1200)
 
+@unittest.skipUnless(sys.platform == 'linux', 'Linux robot process lifecycle')
 class TrafficTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         m.TRAFFIC_STATE_DIR = Path(self.tmp.name)
+        self.radio_patch = patch.object(ax210_radio, 'LOCK_DIR', Path(self.tmp.name) / 'locks')
+        self.radio_patch.start()
     def tearDown(self):
         self.assertFalse(m._RUNNING)
+        self.radio_patch.stop()
         self.tmp.cleanup()
     def wait_result(self):
         deadline = time.monotonic() + 4
@@ -117,6 +123,114 @@ class TrafficTests(unittest.TestCase):
             m.start_session('alpha', {**ARGS, 'server_ports': [5201, 5202]}, 'retry2')
             self.assertEqual(self.wait_result()['status'], 'error')
         self.assertEqual(prepare_mock.call_count, 1)
+
+    def test_scan_blocks_payload_without_blocking_caller(self):
+        scan = ax210_radio.RadioLease('scan')
+        self.assertTrue(scan.try_acquire())
+        with patch.object(m, '_prepare', return_value=self.fake_prepare('print(\'{"end": {}}\')')) as prepare:
+            try:
+                before = time.monotonic()
+                ok, detail = m.start_session('alpha', ARGS, 'queued')
+                self.assertTrue(ok)
+                self.assertIn('waiting', detail)
+                self.assertLess(time.monotonic() - before, .15)
+                time.sleep(.1)
+                prepare.assert_not_called()
+                self.assertFalse(m.pending_records())
+                self.assertTrue(m.start_session('alpha', ARGS, 'queued')[0])
+                self.assertFalse(m.start_session('alpha', ARGS, 'other-command')[0])
+            finally:
+                scan.close()
+            result = self.wait_result()
+            self.assertEqual(result['status'], 'ok')
+            prepare.assert_called_once()
+        with ax210_radio.RadioLease('scan'):
+            pass
+
+    def test_stop_queued_session_never_launches(self):
+        with ax210_radio.RadioLease('scan'), patch.object(m, '_prepare') as prepare:
+            self.assertTrue(m.start_session('alpha', ARGS, 'cancel-queued')[0])
+            self.assertTrue(m.stop_session('alpha', ARGS)[0])
+            result = self.wait_result()
+            prepare.assert_not_called()
+            self.assertEqual(result['status'], 'stopped')
+            self.assertIsNone(result['started_at'])
+            self.assertIsNone(result['returncode'])
+        with ax210_radio.RadioLease('scan'):
+            pass
+
+    def test_queued_session_times_out_without_launching(self):
+        with ax210_radio.RadioLease('scan'), patch.object(m, '_prepare') as prepare, \
+                patch.object(m, 'RADIO_WAIT_SECONDS', .08):
+            self.assertTrue(m.start_session('alpha', ARGS, 'queue-timeout')[0])
+            result = self.wait_result()
+            prepare.assert_not_called()
+            self.assertEqual(result['status'], 'error')
+            self.assertIn('radio wait limit', result['detail'])
+        with ax210_radio.RadioLease('scan'):
+            pass
+
+    def test_concurrent_payloads_block_scan_until_both_stop(self):
+        with patch.object(m, '_prepare', return_value=self.fake_prepare('import time; time.sleep(20)')):
+            m.start_session('alpha', ARGS, 'shared-a')
+            m.start_session('bravo', ARGS, 'shared-b')
+            with self.assertRaises(ax210_radio.RadioBusy):
+                with ax210_radio.RadioLease('scan'):
+                    pass
+            m.stop_session('alpha', ARGS)
+            deadline = time.monotonic() + 3
+            while ('alpha', 'S1') in m._RUNNING and time.monotonic() < deadline:
+                time.sleep(.01)
+            with self.assertRaises(ax210_radio.RadioBusy):
+                with ax210_radio.RadioLease('scan'):
+                    pass
+            m.stop_session('bravo', ARGS)
+            self.wait_result()
+        with ax210_radio.RadioLease('scan'):
+            pass
+
+    def test_retry_retains_radio_lease(self):
+        def prepare(args):
+            with self.assertRaises(ax210_radio.RadioBusy):
+                with ax210_radio.RadioLease('scan'):
+                    pass
+            body = 'print(\'{"error":"server is busy"}\')' if args['server_port'] == 5201 else 'print(\'{"end":{}}\')'
+            return self.fake_prepare(body)
+        with patch.object(m, '_prepare', side_effect=prepare):
+            m.start_session('alpha', {**ARGS, 'server_ports': [5201, 5202]}, 'lease-retry')
+            self.assertEqual(self.wait_result()['status'], 'ok')
+        with ax210_radio.RadioLease('scan'):
+            pass
+
+    def test_launch_failure_releases_radio(self):
+        with patch.object(m, '_prepare', side_effect=ValueError('no AX210 address')):
+            self.assertFalse(m.start_session('alpha', ARGS, 'failed-lease')[0])
+        with ax210_radio.RadioLease('scan'):
+            pass
+
+    def test_watcher_failure_terminates_child_before_unlocking(self):
+        real_popen = m.subprocess.Popen
+        children = []
+        def popen(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            children.append(proc)
+            communicate = proc.communicate
+            first = True
+            def fail_once(*args, **kwargs):
+                nonlocal first
+                if first:
+                    first = False
+                    raise RuntimeError('simulated pipe failure')
+                return communicate(*args, **kwargs)
+            proc.communicate = fail_once
+            return proc
+        with patch.object(m, '_prepare', return_value=self.fake_prepare('import time; time.sleep(20)')), \
+                patch.object(m.subprocess, 'Popen', side_effect=popen):
+            m.start_session('alpha', ARGS, 'watcher-failure')
+            self.assertEqual(self.wait_result()['status'], 'error')
+        self.assertIsNotNone(children[0].poll())
+        with ax210_radio.RadioLease('scan'):
+            pass
 
     def test_rejection_preserves_record(self):
         with patch.object(m, '_prepare', return_value=self.fake_prepare('print(\'{"end": {}}\')')):

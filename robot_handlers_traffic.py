@@ -17,10 +17,12 @@ import uuid
 
 from config import TRAFFIC_STATE_DIR, TRAFFIC_IPERF3_BIN, get_ax210_iface, local_ts
 from robot_status_report import get_wifi_status
+from ax210_radio import RadioLease
 
 AC_TO_TOS = {"vo": 184, "vi": 136, "be": 0, "bk": 32}
 _LOCK = threading.RLock()
 _RUNNING = {}
+RADIO_WAIT_SECONDS = 45
 
 
 def _write(path, value):
@@ -137,11 +139,22 @@ def _prepare(args):
     return cmd, metadata
 
 
+def _terminate(proc):
+    """Reap a launched child before releasing its radio lease."""
+    if proc is not None and proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+
+
 def start_session(scanner, args, execution_id):
-    """Return immediately after process launch; command ID prevents replay."""
+    """Launch, or accept a bounded background wait for the current scan."""
     session_id = str(args.get("session_id") or "").strip()
     if not scanner or not session_id or not execution_id:
         return False, "scanner, session_id and cmd_id required"
+    args = dict(args)
     key = (scanner, session_id)
     digest = hashlib.sha256((scanner + ":" + str(execution_id)).encode()).hexdigest()
     claim = Path(TRAFFIC_STATE_DIR) / "executions" / (digest + ".json")
@@ -151,53 +164,88 @@ def start_session(scanner, args, execution_id):
             return previous.get("status") != "error", "execution already recorded: " + previous.get("status", "unknown")
         if key in _RUNNING:
             return False, "session already running"
+        context = {"scanner": scanner, "session_id": session_id,
+                   "execution_id": str(execution_id)}
+        metadata, started_at, proc, lease = {}, None, None, None
+        state = {"proc": None, "stop_requested": False,
+                 "execution_id": str(execution_id), "cancel": threading.Event()}
+
+        def launch(port):
+            nonlocal proc, metadata, started_at
+            # Check connectivity only after the scan has released AX210.
+            cmd, metadata = _prepare({**args, "server_port": port})
+            context.update(metadata)
+            _write(claim, {**context, "status": "launching"})
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, start_new_session=True, pass_fds=lease.pass_fds)
+            state["proc"] = proc
+            started_at = local_ts()
+
+        def record_start():
+            _record("event", {**context, "action": "traffic.session.start",
+                              "status": "ok", "started_at": started_at,
+                              "completion_time": started_at, "detail": "client process launched"})
+
         try:
-            cmd, metadata = _prepare(args)
-            ports = args.get("server_ports") or [args["server_port"]]
+            first_port = _integer(args.get("server_port"), "server_port", 1, 65535)
+            ports = args.get("server_ports") or [first_port]
             if not isinstance(ports, list) or not 1 <= len(ports) <= 100:
                 raise ValueError("invalid server_ports")
             ports = [_integer(port, "server_port", 1, 65535) for port in ports]
-            first_port = int(args["server_port"])
             ports = [first_port] + [port for port in ports if port != first_port]
-            context = {"scanner": scanner, "session_id": session_id,
-                       "execution_id": str(execution_id), **metadata}
-            # Fail before launch if durable state cannot be written.
-            _write(claim, {"status": "launching", **context})
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, start_new_session=True)
+            lease = RadioLease('traffic')
+            ready = lease.try_acquire()
+            if ready:
+                launch(first_port)
+                record_start()
+            else:
+                _write(claim, {**context, "status": "waiting_for_radio"})
         except Exception as exc:
+            try:
+                _terminate(proc)
+            finally:
+                if lease is not None:
+                    lease.close()
             detail = "start failed: " + str(exc)
-            _write(claim, {"status": "error", "detail": detail})
-            _record("result", {"scanner": scanner, "session_id": session_id,
-                               "execution_id": str(execution_id), "status": "error",
-                               "detail": detail, "completion_time": local_ts(), "raw": {}})
+            _write(claim, {**context, "status": "error", "detail": detail})
+            _record("result", {**context, "status": "error", "detail": detail,
+                               "completion_time": local_ts(), "raw": {}})
             return False, detail
-        started_at = local_ts()
-        state = {"proc": proc, "stop_requested": False, "execution_id": str(execution_id)}
         _RUNNING[key] = state
+        wait_deadline = time.monotonic() + RADIO_WAIT_SECONDS
 
         def watch():
-            nonlocal proc, context, started_at
             raw, detail, status = {}, "", "ok"
             attempts = []
-            deadline = time.monotonic() + metadata["duration_sec"] + 45
             try:
+                if not ready:
+                    while not state["cancel"].is_set():
+                        if time.monotonic() >= wait_deadline:
+                            raise TimeoutError("AX210 scan did not finish within radio wait limit")
+                        if lease.try_acquire():
+                            with _LOCK:
+                                if not state["stop_requested"]:
+                                    launch(first_port)
+                                    record_start()
+                            break
+                        state["cancel"].wait(.05)
+                # Waiting for a scan does not consume the requested traffic duration.
+                deadline = time.monotonic() + metadata.get("duration_sec", 0) + 45
                 for index, port in enumerate(ports):
+                    if proc is None:
+                        break  # Cancelled before launch.
                     if index:
                         with _LOCK:
                             if state["stop_requested"]:
                                 break
-                            next_args = {**args, "server_port": port}
-                            next_cmd, next_meta = _prepare(next_args)
-                            proc = subprocess.Popen(next_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                                    text=True, start_new_session=True)
-                            state["proc"] = proc
-                            context.update(next_meta)
-                            started_at = local_ts()
+                            launch(port)
                     try:
                         out, err = proc.communicate(timeout=max(.1, deadline - time.monotonic()))
                     except subprocess.TimeoutExpired:
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
                         out, err = proc.communicate()
                         status, detail = "error", "session timeout"
                     try:
@@ -221,25 +269,39 @@ def start_session(scanner, args, execution_id):
             except Exception as exc:
                 status, detail = "error", "watcher failed: " + str(exc)
             finally:
-                with _LOCK:
-                    try:
+                try:
+                    _terminate(proc)
+                finally:
+                    with _LOCK:
                         try:
-                            wifi_end = get_wifi_status(metadata["wifi_start"]["iface"])
-                        except Exception:
-                            wifi_end = {}
-                        _record("result", {**context, "started_at": started_at,
-                                           "completion_time": local_ts(), "status": status,
-                                           "detail": detail, "raw": raw, "wifi_end": wifi_end,
-                                           "attempts": attempts, "returncode": proc.returncode})
-                        _write(claim, {**context, "status": status, "detail": detail})
-                    finally:
-                        _RUNNING.pop(key, None)
+                            try:
+                                wifi_end = get_wifi_status(metadata["wifi_start"]["iface"])
+                            except Exception:
+                                wifi_end = {}
+                            _record("result", {**context, "started_at": started_at,
+                                               "completion_time": local_ts(), "status": status,
+                                               "detail": detail, "raw": raw, "wifi_end": wifi_end,
+                                               "attempts": attempts,
+                                               "returncode": proc.returncode if proc is not None else None})
+                            _write(claim, {**context, "status": status, "detail": detail})
+                        finally:
+                            lease.close()
+                            _RUNNING.pop(key, None)
 
-        threading.Thread(target=watch, daemon=True).start()
-        _record("event", {**context, "action": "traffic.session.start",
-                          "status": "ok", "started_at": started_at,
-                          "completion_time": started_at, "detail": "client process launched"})
-        return True, "client process launched: " + session_id
+        try:
+            threading.Thread(target=watch, daemon=True).start()
+        except Exception as exc:
+            try:
+                _terminate(proc)
+            finally:
+                lease.close()
+                _RUNNING.pop(key, None)
+            detail = "watcher start failed: " + str(exc)
+            _write(claim, {**context, "status": "error", "detail": detail})
+            _record("result", {**context, "status": "error", "detail": detail,
+                               "completion_time": local_ts(), "raw": {}})
+            return False, detail
+        return True, ("client process launched: " if ready else "waiting for AX210 scan: ") + session_id
 
 
 def stop_session(scanner, args):
@@ -252,17 +314,20 @@ def stop_session(scanner, args):
         if expected and expected != state["execution_id"]:
             return False, "stop execution does not match running session"
         state["stop_requested"] = True
+        state["cancel"].set()
         try:
-            os.killpg(state["proc"].pid, signal.SIGTERM)
+            if state["proc"] is not None:
+                os.killpg(state["proc"].pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
         except OSError as exc:
             state["stop_requested"] = False
+            state["cancel"].clear()
             return False, "stop failed: " + str(exc)
         proc = state["proc"]
         def kill_if_needed():
             with _LOCK:
-                if proc.poll() is None:
+                if proc is not None and proc.poll() is None:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
