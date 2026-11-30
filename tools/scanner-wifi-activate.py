@@ -4,6 +4,8 @@ Install at /usr/local/libexec/scanner-wifi-activate (root:root, 0755).
 Only an in-memory profile override is used; disk profiles are untouched.
 """
 import fcntl
+import importlib.util
+from pathlib import Path
 import ipaddress
 import json
 import os
@@ -13,7 +15,12 @@ import signal
 import subprocess
 import sys
 
-IFACE = 'wlP1p1s0'
+# Load the adjacent root-owned selector explicitly: Python -I excludes script dirs.
+_spec = importlib.util.spec_from_file_location(
+    'scanner_control_wifi', Path(__file__).with_name('scanner_control_wifi.py'))
+_selector = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_selector)
+IFACE = None  # Set once per invocation, never supplied by an unprivileged argument.
 NM = '/usr/bin/nmcli'
 UUID = r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
 MAC = r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}'
@@ -79,6 +86,14 @@ def activate(uuid, target, nms_unreachable=False):
             or field(uuid, 'connection.interface-name') not in ('', '--', IFACE)
             or field(uuid, '802-11-wireless.bssid') not in ('', '--')):
         print('helper-error=profile-restriction')
+        return 2
+    mac = field(uuid, '802-11-wireless.mac-address').replace('\\:', ':').lower()
+    try:
+        actual_mac = Path(f'/sys/class/net/{IFACE}/address').read_text().strip().lower()
+    except OSError:
+        actual_mac = ''
+    if mac not in ('', '--', actual_mac):
+        print('helper-error=profile-mac-restriction')
         return 2
     rc, state = run([NM, '-g', 'GENERAL.STATE', 'device', 'show', IFACE])
     code = state.split(' ', 1)[0]
@@ -147,13 +162,28 @@ def rescan():
     return run([NM, '--wait', '3', 'device', 'wifi', 'rescan', 'ifname', IFACE], 4)[0]
 
 
+def automatic():
+    # Match the agent's fallback: never cancel an activation or a healthy link.
+    rc, state = run([NM, '-g', 'GENERAL.STATE', 'device', 'show', IFACE])
+    if rc or state.split(' ', 1)[0] not in ('30', '120'):
+        print('helper-skip=state-changed')
+        return 3
+    return run([NM, '--wait', '12', 'connection', 'up', 'ifname', IFACE], 13)[0]
+
+
 def main():
+    global IFACE
+    automatic_mode = sys.argv[1:] == ['--auto']
     scanning = sys.argv[1:] == ['--rescan']
     activating = (len(sys.argv) in (3, 4) and re.fullmatch(UUID, sys.argv[1])
                   and re.fullmatch(MAC, sys.argv[2])
                   and (len(sys.argv) == 3 or sys.argv[3] == 'nms-unreachable'))
-    if os.geteuid() != 0 or not (scanning or activating):
+    if os.geteuid() != 0 or not (scanning or activating or automatic_mode):
         return 2
+    IFACE = _selector.get_control_iface()
+    if not IFACE:
+        print('helper-skip=control-interface-missing-or-ambiguous')
+        return 3
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     with open('/run/scanner-wifi-activate.lock', 'w') as lock:
@@ -165,6 +195,8 @@ def main():
             if os.path.exists('/run/robot-network-recovery.pause'):
                 print('helper-skip=paused')
                 return 3
+            if automatic_mode:
+                return automatic()
             return rescan() if scanning else activate(sys.argv[1], sys.argv[2], len(sys.argv) == 4)
         except Exception:
             print('helper-error=operation-failed')

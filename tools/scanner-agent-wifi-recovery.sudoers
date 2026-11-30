@@ -1,3 +1,4 @@
-# Install helper root:root 0755 before enabling this permission.
+# Install the root-owned helper and selector before enabling this permission.
 pi ALL=(root) NOPASSWD: /usr/local/libexec/scanner-wifi-activate *
+# Retained for unmigrated AX210 robots; native recovery uses the helper above.
 pi ALL=(root) NOPASSWD: /usr/bin/nmcli --wait 12 connection up ifname wlP1p1s0

@@ -7,14 +7,17 @@ import robot_network_recovery as r
 spec = importlib.util.spec_from_file_location('wifi_helper', Path(__file__).resolve().parents[1] / 'tools/scanner-wifi-activate.py')
 h = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(h)
+h.IFACE = 'wlP1p1s0'  # Existing recovery behavior tested with simulated hardware.
 UID = '12345678-1234-1234-1234-123456789abc'
 ROWS = [('', 'AA:BB:CC:DD:EE:%02X' % i, str(90-i*10), 'WPA3', 'test') for i in range(4)]
 
+@patch.object(r, 'get_control_iface', new=lambda: 'wlP1p1s0')
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.t = 0
         self.messages = []
         self.r = r.NetworkRecovery(self.messages.append, clock=lambda: self.t)
+        self.r.iface = 'wlP1p1s0'
         self.r.context = UID, 'WPA3', 'test'
         self.r.cached = ROWS
         self.r.scan_at = 10000
@@ -58,6 +61,7 @@ class RecoveryTests(unittest.TestCase):
             self.r.failed('test'); self.t = 5; self.r.failed('test')
             self.assertEqual(run.call_args.args[0][-1], ROWS[3][1])
 
+@patch.object(r, 'get_control_iface', new=lambda: 'wlP1p1s0')
 class HelperTests(unittest.TestCase):
     def execute(self, actual, activation_rc=0, pin_rc=0):
         calls = []
@@ -69,7 +73,7 @@ class HelperTests(unittest.TestCase):
             if 'modify' in args and args[-1]: return pin_rc, ''
             if 'bssid' in args: return 0, 'OK'
             return 0, ''
-        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':''}
+        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':'', '802-11-wireless.mac-address':''}
         with patch.object(h.shutil, 'which', return_value='/usr/sbin/wpa_cli'), patch.object(h, 'field', side_effect=lambda u,k: fields[k]), patch.object(h, 'run', side_effect=command), patch.object(h, 'status', return_value={'wpa_state':'COMPLETED', 'bssid':actual, 'id':'0'}), patch.object(h, 'ipv4_ready', return_value=True):
             try:
                 result = h.activate(UID, ROWS[0][1])
@@ -98,6 +102,7 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(any('modify' in c and c[-1] == '' for c in calls))
         self.assertFalse(any('up' in c for c in calls))
 
+@patch.object(r, 'get_control_iface', new=lambda: 'wlP1p1s0')
 class MissingIPTests(unittest.TestCase):
     def test_kernel_address_results_agent_and_helper(self):
         # The root helper independently verifies the same condition.
@@ -152,14 +157,14 @@ class MissingIPTests(unittest.TestCase):
             if args[-1] == 'ping': return 0, 'PONG'
             if 'GENERAL.STATE' in args: return 0, '100 (connected)'
             return 0, ''
-        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':''}
+        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':'', '802-11-wireless.mac-address':''}
         for ready in (True, None):
             with patch.object(h.shutil, 'which', return_value='/usr/sbin/wpa_cli'), patch.object(h, 'field', side_effect=lambda u,k: fields[k]), patch.object(h, 'run', side_effect=command) as run, patch.object(h, 'ipv4_ready', return_value=ready):
                 self.assertEqual(h.activate(UID, ROWS[0][1]), 3)
                 self.assertFalse(any('disconnect' in c.args[0] for c in run.call_args_list))
 
     def test_root_helper_recovers_missing_ip_and_requires_ip_on_success(self):
-        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':''}
+        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':'', '802-11-wireless.mac-address':''}
         def command(args, timeout=3):
             if args[-1] == 'ping': return 0, 'PONG'
             if 'GENERAL.STATE' in args: return 0, next(states)
@@ -170,6 +175,7 @@ class MissingIPTests(unittest.TestCase):
             with patch.object(h.shutil, 'which', return_value='/usr/sbin/wpa_cli'), patch.object(h, 'field', side_effect=lambda u,k: fields[k]), patch.object(h, 'run', side_effect=command), patch.object(h, 'ipv4_ready', side_effect=[False, after]), patch.object(h, 'status', return_value={'wpa_state':'COMPLETED', 'bssid':ROWS[0][1], 'id':'0'}):
                 self.assertEqual(h.activate(UID, ROWS[0][1]), expected)
 
+@patch.object(r, 'get_control_iface', new=lambda: 'wlP1p1s0')
 class CancellationRegressionTests(unittest.TestCase):
     def invoke(self, initial='30', after='30', cancel_rc=10, activation_rc=0, state_rc=0):
         calls = []
@@ -184,7 +190,7 @@ class CancellationRegressionTests(unittest.TestCase):
             if 'up' in args: return activation_rc, ''
             if 'bssid' in args: return 0, 'OK'
             return 0, ''
-        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':''}
+        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':'', '802-11-wireless.mac-address':''}
         with patch.object(h.shutil, 'which', return_value='/usr/sbin/wpa_cli'), patch.object(h, 'field', side_effect=lambda u,k: fields[k]), patch.object(h, 'run', side_effect=command), patch.object(h, 'ipv4_ready', return_value=True), patch.object(h, 'status', return_value={'wpa_state':'COMPLETED', 'bssid':ROWS[0][1], 'id':'0'}):
             result = h.activate(UID, ROWS[0][1])
         return result, calls
@@ -222,6 +228,7 @@ class CancellationRegressionTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(any('up' in c for c in calls))
 
+@patch.object(r, 'get_control_iface', new=lambda: 'wlP1p1s0')
 class OutageRegressionTests(unittest.TestCase):
     def test_empty_ipv4_does_not_become_unknown(self):
         def command(args, timeout):
@@ -233,7 +240,7 @@ class OutageRegressionTests(unittest.TestCase):
         def command(args, timeout):
             if 'GENERAL.CON-UUID' in args: return 0, active
             if args[2] == 'UUID': return 0, '\n'.join(profiles or [UID])
-            return 0, '802-11-wireless\nwlP1p1s0\nyes\n\ntest'
+            return 0, '802-11-wireless\nwlP1p1s0\nyes\n\n\ntest'
         return command
 
     def test_restart_context_without_nms_or_ipv4(self):
@@ -253,7 +260,7 @@ class OutageRegressionTests(unittest.TestCase):
         recovery = r.NetworkRecovery(lambda _: None, clock=lambda: 0)
         def command(args, timeout):
             if 'GENERAL.CON-UUID' in args: return 0, UID
-            return 0, '802-11-wireless\nwlP1p1s0\nyes\nAA:BB:CC:DD:EE:00\ntest'
+            return 0, '802-11-wireless\nwlP1p1s0\nyes\nAA:BB:CC:DD:EE:00\n\ntest'
         with patch.object(r, 'run', side_effect=command):
             recovery.restore_context()
         self.assertIsNone(recovery.context)
@@ -289,7 +296,7 @@ class OutageRegressionTests(unittest.TestCase):
         self.assertEqual(recovery.connected_attempt_at, 0)
 
     def test_helper_can_recover_ip_present_path_only_with_explicit_mode(self):
-        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':''}
+        fields = {'connection.type':'802-11-wireless', 'connection.interface-name':'wlP1p1s0', '802-11-wireless.bssid':'', '802-11-wireless.mac-address':''}
         for allowed in (False, True):
             states = iter(['100', '30'])
             def command(args, timeout=3):

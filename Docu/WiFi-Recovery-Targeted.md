@@ -1,5 +1,10 @@
 # Wi-Fi recovery: outage handling (Alpha pilot)
 
+**Current interface-selection revision:** see
+[Native-WiFi-Recovery.md](Native-WiFi-Recovery.md). The recovery timing below
+remains applicable, but interfaces are now selected by a per-robot driver
+setting. The old apply instructions below describe the earlier AX210 patch.
+
 Apply Robot-WiFi-Recovery-outage-fix.patch on top of the installed
 Robot-WiFi-Recovery-cancel-fix.patch. Do not reverse or reapply older patches.
 The existing robot_agent.py integration, service, installer and sudoers stay

@@ -12,10 +12,12 @@ import subprocess
 import time
 
 
-# Select an existing suitable profile via NetworkManager, without SSID/BSSID lock.
-INTERFACE = 'wlP1p1s0'
+from tools.scanner_control_wifi import get_control_iface
+
+# Preserve the existing narrowly permitted fallback on unmigrated AX210 robots.
+# Other interface names use the driver-aware root helper installed with this revision.
 ACTIVATE = ['/usr/bin/sudo', '-n', '/usr/bin/nmcli', '--wait', '12',
-            'connection', 'up', 'ifname', INTERFACE]
+            'connection', 'up', 'ifname', 'wlP1p1s0']
 
 
 def run(argv, timeout):
@@ -28,16 +30,19 @@ def run(argv, timeout):
         return 124, ''
 
 
-def ipv4_ready():
+def ipv4_ready(iface=None):
     """True: usable IPv4 exists; False: none; None: inspection failed.
 
     Read kernel addresses, not NetworkManager's high-level connected flag.
     Private LAN addresses are valid. Link-local/loopback addresses are not.
     """
+    iface = iface or get_control_iface()
+    if not iface:
+        return None
     ip = shutil.which('ip', path='/usr/sbin:/usr/bin:/sbin:/bin')
     if not ip:
         return None
-    rc, out = run([ip, '-j', '-4', 'address', 'show', 'dev', INTERFACE], 2)
+    rc, out = run([ip, '-j', '-4', 'address', 'show', 'dev', iface], 2)
     if rc:
         return None
     try:
@@ -57,14 +62,17 @@ def ipv4_ready():
         return None
 
 
-def wifi_state(timeout=2):
+def wifi_state(timeout=2, iface=None):
+    iface = iface or get_control_iface()
+    if not iface:
+        return 'unknown'
     rc, state = run(['/usr/bin/nmcli', '-g', 'GENERAL.STATE',
-                     'device', 'show', INTERFACE], timeout)
+                     'device', 'show', iface], timeout)
     if rc:
         return 'unknown'
     code = state.split(' ', 1)[0]
     if code == '100':
-        ready = ipv4_ready()
+        ready = ipv4_ready(iface)
         return ('connected' if ready else 'no-ipv4') if ready is not None else 'unknown'
     if code in ('30', '120'):
         return 'disconnected'
@@ -80,17 +88,21 @@ ROW = re.compile(r'([^:]*):(' + MAC + r'):(\d+):([^:]*):(.*)')
 PAUSE = '/run/robot-network-recovery.pause'
 
 
-def visible():
+def visible(iface=None):
+    iface = iface or get_control_iface()
+    if not iface:
+        return []
     # Read NetworkManager's scan cache; never initiate a scan during a roam.
     rc, out = run(['/usr/bin/nmcli', '-t', '-e', 'no', '-f',
                    'IN-USE,BSSID,SIGNAL,SECURITY,SSID', 'device', 'wifi', 'list',
-                   'ifname', INTERFACE, '--rescan', 'no'], 2)
+                   'ifname', iface, '--rescan', 'no'], 2)
     return [m.groups() for row in out.splitlines()
             if (m := ROW.fullmatch(row))] if rc == 0 else []
 
 
 class NetworkRecovery:
     def __init__(self, log, clock=time.monotonic):
+        self.iface = get_control_iface()
         self.log = log
         self.clock = clock
         self.context = None
@@ -105,6 +117,22 @@ class NetworkRecovery:
         self.connected_attempt_at = 0
         self.notes = {}
 
+    def select_interface(self):
+        iface = get_control_iface()
+        if iface != self.iface:
+            self.iface = iface
+            self.context = None
+            self.cached = []
+            self.tried.clear()
+            self.refresh_at = self.context_at = self.scan_at = 0
+            self.activating_since = None
+            self.connected_attempt_at = self.next_at = 0
+            self.log(f'NET_RECOVERY control interface changed to {iface or "unavailable"}')
+        if not iface:
+            self.note('configured control interface missing or ambiguous; no fallback')
+            return False
+        return True
+
     def note(self, reason):
         now = self.clock()
         if now >= self.notes.get(reason, -1):
@@ -112,6 +140,8 @@ class NetworkRecovery:
             self.notes[reason] = now + 30
 
     def restore_context(self):
+        if not self.select_interface():
+            return
         # No credentials read. An active profile is authoritative. Otherwise
         # select only one unambiguous, autoconnect-enabled Wi-Fi profile.
         now = self.clock()
@@ -119,7 +149,7 @@ class NetworkRecovery:
             return
         self.context_at = now + 30
         rc, active = run(['/usr/bin/nmcli', '-g', 'GENERAL.CON-UUID',
-                          'device', 'show', INTERFACE], 2)
+                          'device', 'show', self.iface], 2)
         active = active if not rc and re.fullmatch(UUID, active) else None
         if active:
             uuids = [active]
@@ -129,20 +159,28 @@ class NetworkRecovery:
         profiles = []
         for uuid in uuids:
             rc, out = run(['/usr/bin/nmcli', '-g',
-                'connection.type,connection.interface-name,connection.autoconnect,802-11-wireless.bssid,802-11-wireless.ssid',
+                'connection.type,connection.interface-name,connection.autoconnect,802-11-wireless.bssid,802-11-wireless.mac-address,802-11-wireless.ssid',
                 'connection', 'show', 'uuid', uuid], 2)
             values = out.splitlines()
-            if rc or len(values) != 5:
+            if rc or len(values) != 6:
                 continue
-            kind, iface, automatic, pin, ssid = values
-            if (kind == '802-11-wireless' and iface in ('', '--', INTERFACE)
+            kind, iface, automatic, pin, mac, ssid = values
+            try:
+                with open(f'/sys/class/net/{self.iface}/address') as stream:
+                    actual_mac = stream.read().strip().lower()
+            except OSError:
+                actual_mac = ''
+            # nmcli -g escapes colons in MAC fields.
+            mac = mac.replace('\\:', ':').lower()
+            if (kind == '802-11-wireless' and iface in ('', '--', self.iface)
+                    and mac in ('', '--', actual_mac)
                     and pin in ('', '--') and ssid and (active or automatic == 'yes')):
                 profiles.append((uuid, ssid))
         if len(profiles) != 1:
             self.note('profile unavailable, restricted, or ambiguous; no targeted activation')
             return
         uuid, ssid = profiles[0]
-        rows = visible()
+        rows = visible(self.iface)
         current = next((r for r in rows if r[0] == '*' and r[4] == ssid), None)
         # Without an active BSSID the saved profile still enforces authentication.
         self.context = (uuid, current[3] if current else '', ssid)
@@ -150,6 +188,8 @@ class NetworkRecovery:
         self.log('NET_RECOVERY profile context restored without an NMS poll')
 
     def nms_ok(self):
+        if not self.select_interface():
+            return
         now = self.clock()
         if self.started is not None:
             self.log('NET_RECOVERY NMS poll restored')
@@ -163,14 +203,16 @@ class NetworkRecovery:
             return
         self.refresh_at = now + 30
         rc, uuid = run(['/usr/bin/nmcli', '-g', 'GENERAL.CON-UUID',
-                        'device', 'show', INTERFACE], 2)
-        rows = visible()
+                        'device', 'show', self.iface], 2)
+        rows = visible(self.iface)
         active = next((row for row in rows if row[0] == '*'), None)
         if active and active[4] and not rc and re.fullmatch(UUID, uuid):
             self.context = (uuid, active[3], active[4])
             self.cached = rows
 
     def failed(self, reason):
+        if not self.select_interface():
+            return False
         now = self.clock()
         if self.started is None:
             self.started = now
@@ -181,7 +223,7 @@ class NetworkRecovery:
             return False
         if now < self.next_at:
             return False
-        state = wifi_state()
+        state = wifi_state(iface=self.iface)
         if state == 'unknown':
             self.note('interface unavailable, intentionally unmanaged, or inspection failed')
             return False
@@ -214,12 +256,13 @@ class NetworkRecovery:
             rc, _ = run(['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate', '--rescan'], 6)
             self.log(f'NET_RECOVERY scan request rc={rc}')
         target = None
-        args = ACTIVATE
+        args = (list(ACTIVATE) if self.iface == 'wlP1p1s0' else
+                ['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate', '--auto'])
         if self.context:
             uuid, security, ssid = self.context
             # Keep the last healthy scan as fallback when an outage empties cache.
             rows = {r[1].upper(): r for r in self.cached}
-            rows.update({r[1].upper(): r for r in visible()})
+            rows.update({r[1].upper(): r for r in visible(self.iface)})
             candidates = [(self.tried.get(mac.upper(), -1), -int(signal), mac.upper())
                           for _, mac, signal, sec, name in rows.values()
                           if name == ssid and (not security or sec == security)]
@@ -231,7 +274,7 @@ class NetworkRecovery:
                 args = ['/usr/bin/sudo', '-n',
                         '/usr/local/libexec/scanner-wifi-activate', uuid, target]
         # Without a remembered profile, do not cancel an ongoing activation.
-        current = wifi_state()
+        current = wifi_state(iface=self.iface)
         if os.path.exists(PAUSE) or current not in ('disconnected', 'activating', 'no-ipv4', 'connected'):
             return False
         if current == 'connected':
