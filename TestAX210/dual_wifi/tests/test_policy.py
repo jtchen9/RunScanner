@@ -1,0 +1,90 @@
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('policy', Path(__file__).parents[1] / 'policy.py')
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+
+
+def sample(**changes):
+    return dict(native='wlan1', payload='wlP1p1s0', ip='192.168.11.175',
+                network='192.168.11.0/24', gateway='192.168.11.2', dns=[],
+                nms='192.168.11.51', port=8000, **changes)
+
+
+class PolicyTests(unittest.TestCase):
+    def test_nms_url_does_not_accept_credentials_hostnames_or_ipv6(self):
+        for url in ('http://user:secret@192.168.11.51:8000', 'http://host:8000',
+                    'http://[::1]:8000', 'file:///etc/passwd'):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                p.endpoint(url)
+        self.assertEqual(p.endpoint('http://192.168.11.51:8000\n'), ('192.168.11.51', 8000))
+        self.assertEqual(p.endpoint('https://10.0.0.1'), ('10.0.0.1', 443))
+
+    def test_dhcp_fields_are_selected_not_other_lease_metadata(self):
+        options = p.parse_options('routers = 192.168.11.2\ndhcp_server_identifier = 192.168.11.254\n')
+        self.assertEqual(options['routers'], '192.168.11.2')
+
+    def test_no_native_ip_retains_control_rule_and_does_not_match_all_sources(self):
+        s = sample()
+        s['ip'] = None
+        rules = p.desired_rules(s)
+        self.assertEqual(len(rules), 2)
+        self.assertIn(['to', '192.168.11.51/32', 'ipproto', 'tcp', 'dport', '8000'], [r[1] for r in rules])
+        self.assertFalse(any('from' in r[1] for r in rules))
+
+    def test_source_rule_follows_new_dhcp_address(self):
+        s = sample()
+        s['ip'] = '192.168.11.176'
+        rules = str(p.desired_rules(s))
+        self.assertIn('192.168.11.176/32', rules)
+        self.assertNotIn('192.168.11.175', rules)
+
+    def test_guards_survive_no_association_and_do_not_override_ufw(self):
+        s = sample()
+        s['ip'] = None
+        text = p.firewall(s)
+        self.assertIn('tcp dport 8000 oifname != "wlan1" counter reject', text)
+        self.assertIn('oifname "wlan1" counter reject', text)
+        self.assertIn('ct direction reply tcp sport 22 accept', text)
+        self.assertNotIn('flush ruleset', text)
+        self.assertNotIn('ufw', text)
+        self.assertNotIn('5201 accept', text)
+
+    def test_syntax_check_failure_makes_no_mutation(self):
+        seen = []
+        def runner(args, **kwargs):
+            seen.append(args)
+            if '--check' in args:
+                raise RuntimeError('invalid nft syntax')
+            return type('P', (), {'returncode': 1})()
+        with patch.object(p, 'assert_free'), patch.object(p.shutil, 'which', return_value='/bin/tool'), \
+             patch.object(p, 'run', side_effect=runner), patch.object(p, 'write_state') as state:
+            with self.assertRaises(RuntimeError):
+                p.apply(sample())
+            state.assert_not_called()
+        self.assertFalse(any(cmd[0] == 'ip' for cmd in seen))
+        self.assertFalse(any(cmd[:3] == ['nft', '-f', '-'] for cmd in seen))
+
+    def test_apply_keeps_terminating_routes_when_native_has_no_ip(self):
+        seen = []
+        def runner(args, **kwargs):
+            seen.append(args)
+            return type('P', (), {'returncode': 1 if 'list' in args else 0})()
+        s = sample()
+        s.update(ip=None, gateway=None, network=None)
+        with patch.object(p, 'assert_free'), patch.object(p.shutil, 'which', return_value='/bin/tool'), \
+             patch.object(p, 'run', side_effect=runner), patch.object(p, 'owned', return_value={}), \
+             patch.object(p, 'write_state'), patch.object(p, 'remove_rules'):
+            p.apply(s)
+        for family in ('-4', '-6'):
+            self.assertIn(['ip', family, 'route', 'replace', 'unreachable', 'default',
+                           'table', '18100', 'metric', '32760'], seen)
+        self.assertFalse(any('via' in args for args in seen))
+        self.assertFalse(any('main' in args or '52' in args for args in seen))
+
+
+if __name__ == '__main__':
+    unittest.main()
