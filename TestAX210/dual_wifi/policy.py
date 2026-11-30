@@ -26,7 +26,8 @@ UNIT = 'ax210-control-test.service'
 
 
 def run(args, *, check=True, data=None):
-    p = subprocess.run(args, input=data, text=True, capture_output=True, timeout=15)
+    p = subprocess.run(args, input=data, text=True, capture_output=True, timeout=15,
+                       env={**os.environ, 'LC_ALL': 'C'})
     if check and p.returncode:
         raise RuntimeError(f'{args[0]} failed ({p.returncode}): {p.stderr.strip()}')
     return p
@@ -69,6 +70,7 @@ def endpoint(text):
 def parse_options(text):
     result = {}
     for line in text.splitlines():
+        line = re.sub(r'^\s*DHCP4\.OPTION(?:\[\d+\])?:\s*', '', line)
         if '=' in line:
             key, value = line.split('=', 1)
             result[key.strip()] = value.strip()
@@ -85,7 +87,8 @@ def snapshot():
         raise RuntimeError('Multiple native IPv4 addresses; resolve before applying')
     ip = ips[0]['local'] if ips else None
     prefix = ips[0]['prefixlen'] if ips else None
-    options = parse_options(run(['nmcli', '-g', 'DHCP4.OPTION', 'device', 'show', native]).stdout)
+    options = parse_options(run(['nmcli', '-m', 'multiline', '-f', 'DHCP4.OPTION',
+                                 'device', 'show', native]).stdout)
     routers = options.get('routers', '').replace(',', ' ').split()
     gateway = str(ipaddress.IPv4Address(routers[0])) if routers else None
     network = str(ipaddress.IPv4Interface(f'{ip}/{prefix}').network) if ip else None
@@ -166,6 +169,8 @@ def remove_rules():
 
 
 def apply(s):
+    if s['ip'] and not s['gateway']:
+        raise RuntimeError('Native DHCP gateway was not discovered; no policy changes made')
     for cmd in ('ip', 'nmcli', 'nft'):
         if not shutil.which(cmd):
             raise RuntimeError(f'Required command missing: {cmd}')

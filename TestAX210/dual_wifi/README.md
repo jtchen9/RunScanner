@@ -1,4 +1,4 @@
-# Dual Wi-Fi routing prototype v0.2 — 2026-11-30
+# Dual Wi-Fi routing prototype v0.3 — 2026-11-30
 
 This is the next isolated TestAX210 increment. It does not replace production
 scanning, network recovery, traffic handlers, or robot registration. Nothing is
@@ -166,7 +166,7 @@ This ZIP is a routing prototype, NOT the completed production integration.
 
 ## Validation performed here
 
-Python compilation and eight focused unit tests pass. One real iproute2 test
+Python compilation and ten focused unit tests pass. One real iproute2 test
 is skipped here because the execution environment blocks netlink sockets. These exercise invalid
 NMS endpoints, DHCP parsing, address renewal, disconnected-control policy,
 firewall isolation, and failure before applying invalid nft syntax. Network
@@ -182,6 +182,11 @@ python3 -m unittest discover -s /opt/_RunScanner/TestAX210/dual_wifi/tests -v
 v0.2 fixes missing `ip -j` in the inspection and watch paths by enforcing JSON
 output centrally in `jrun`. The regression test returns plain text without
 `-j` and JSON with it, reproducing the original failure before the fix.
+
+v0.3 reads DHCP options using explicit multiline output and strips indexed
+field labels. The snapshot regression uses the DHCP fields observed on Echo
+and checks the resulting gateway and DNS. Applying with a native address but
+no discovered DHCP gateway now stops before any mutation.
 
 Sources reviewed: NetworkManager nm-settings-nmcli (`match.driver`, policy
 routing); Tailscale upstream `tsconst/linuxfw.go` and `net/netns/netns_linux.go`.

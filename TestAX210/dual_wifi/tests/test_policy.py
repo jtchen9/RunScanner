@@ -2,6 +2,7 @@ import importlib.util
 import contextlib
 import io
 import json
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -52,6 +53,38 @@ class PolicyTests(unittest.TestCase):
     def test_dhcp_fields_are_selected_not_other_lease_metadata(self):
         options = p.parse_options('routers = 192.168.11.2\ndhcp_server_identifier = 192.168.11.254\n')
         self.assertEqual(options['routers'], '192.168.11.2')
+
+    def test_snapshot_reads_echo_multiline_dhcp_fields(self):
+        text = '''DHCP4.OPTION[4]:                        dhcp_server_identifier = 192.168.11.254
+DHCP4.OPTION[6]:                        domain_name_servers = 192.168.11.2
+DHCP4.OPTION[23]:                       requested_routers = 1
+DHCP4.OPTION[28]:                       routers = 192.168.11.2
+DHCP4.OPTION[29]:                       subnet_mask = 255.255.255.0
+'''
+        def fake_run(args, **kwargs):
+            self.assertEqual(args, ['nmcli', '-m', 'multiline', '-f', 'DHCP4.OPTION',
+                                    'device', 'show', 'wlan1'])
+            return type('Result', (), {'stdout': text})()
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / 'nms_base.txt').write_text('http://192.168.11.51:8000')
+            addresses = [{'addr_info': [{'family': 'inet', 'scope': 'global',
+                                         'local': '192.168.11.175', 'prefixlen': 24}]}]
+            with patch.object(p, 'BASE', base), \
+                 patch.object(p, 'device', side_effect=['wlan1', 'wlP1p1s0']), \
+                 patch.object(p, 'jrun', return_value=addresses), \
+                 patch.object(p, 'run', side_effect=fake_run):
+                result = p.snapshot()
+        self.assertEqual(result['gateway'], '192.168.11.2')
+        self.assertEqual(result['dns'], ['192.168.11.2'])
+
+    def test_missing_gateway_rejects_apply_before_any_command(self):
+        s = sample()
+        s['gateway'] = None
+        with patch.object(p, 'run') as runner:
+            with self.assertRaisesRegex(RuntimeError, 'gateway'):
+                p.apply(s)
+            runner.assert_not_called()
 
     def test_no_native_ip_retains_control_rule_and_does_not_match_all_sources(self):
         s = sample()
