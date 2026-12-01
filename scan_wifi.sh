@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Monitor mode is explicitly installed; legacy images keep the iw scan path.
+if [[ -f /etc/scanner/scan-mode ]] && [[ "$(cat /etc/scanner/scan-mode)" == monitor ]]; then
+  mode="${1:-once}"
+  if [[ $EUID -eq 0 ]]; then
+    exec /usr/bin/python3 /opt/_RunScanner/tools/scan_ax210_minute.py "$mode"
+  fi
+  exec sudo -n /usr/bin/python3 /opt/_RunScanner/tools/scan_ax210_minute.py "$mode"
+fi
+
 # --- single-instance guard ---
 mkdir -p /opt/_RunScanner/.cache
 exec 9>"/opt/_RunScanner/.cache/scanner-poller.lock" || exit 1

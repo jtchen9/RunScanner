@@ -50,13 +50,14 @@ def exec_scan_stop() -> Tuple[bool, str]:
 def exec_scan_once() -> Tuple[bool, str]:
     """Run one scan immediately (does not rely on systemd service)."""
     try:
+        from monitor_minute import enabled
         cp = subprocess.run(
             ["/usr/bin/bash", SCAN_SCRIPT, "once"],
             check=False,
             capture_output=True,
             text=True,
             stdin=subprocess.DEVNULL,
-            timeout=40,
+            timeout=300 if enabled() else 40,
         )
         if cp.returncode == 0:
             return True, "scan_once ok"

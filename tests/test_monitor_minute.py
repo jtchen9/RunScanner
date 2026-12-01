@@ -1,0 +1,79 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import monitor_minute as minute
+import monitor_upload as upload
+from ax210_radio import RadioBusy
+
+
+class MinuteTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        for obj, name, value in [(minute, 'ROOT', self.root), (minute, 'PENDING', self.root/'pending'),
+                                  (minute, 'LATEST', self.root/'latest.json'),
+                                  (minute, 'CAPTURES', self.root/'captures'),
+                                  (upload, 'PENDING', self.root/'pending')]:
+            p = patch.object(obj, name, value); p.start(); self.addCleanup(p.stop)
+        self.result = {'report': {'status': 'completed', 'restore_ok': True, 'iface': 'ax0'},
+                       'session': str(self.root/'captures/test'),
+                       'measurements': {'schema': 'ax210-monitor-survey-1', 'normalization_applied': False,
+                                        'entries': [{'rssi_0': {'samples': 2, 'mean_power_dbm': -50},
+                                                     'rssi_1': {'samples': 0, 'mean_power_dbm': None}}]}}
+
+    def test_report_is_durable_and_missing_branch_stays_missing(self):
+        with patch.object(minute, 'run_survey', return_value=self.result) as run:
+            report = minute.collect()
+        run.assert_called_once_with(minute.CONFIG, details=True, make_archive=False)
+        saved = json.loads(next(minute.PENDING.glob('*.json')).read_text())
+        self.assertEqual(saved, report)
+        self.assertIsNone(saved['measurements']['entries'][0]['rssi_1']['mean_power_dbm'])
+
+    def test_busy_creates_explicit_empty_report_not_previous_measurements(self):
+        with patch.object(minute, 'run_survey', return_value=self.result):
+            old = minute.collect()
+        with patch.object(minute, 'run_survey', side_effect=RadioBusy('busy')):
+            new = minute.collect()
+        self.assertEqual(new['status'], 'skipped_busy')
+        self.assertEqual(new['measurements']['entries'], [])
+        self.assertNotEqual(old['report_id'], new['report_id'])
+        self.assertEqual(len(list(minute.PENDING.glob('*.json'))), 2)
+
+    def test_upload_retains_on_network_error_wrong_receipt_and_removes_matching_ack(self):
+        with patch.object(minute, 'run_survey', return_value=self.result):
+            report = minute.collect()
+        request, log = Mock(), Mock()
+        request.side_effect = OSError('offline')
+        self.assertEqual(upload.upload_pending('http://nms', 'echo', request, log), 0)
+        request.side_effect = None
+        request.return_value.json.return_value = {'status': 'accepted', 'report_id': 'wrong'}
+        self.assertEqual(upload.upload_pending('http://nms', 'echo', request, log), 0)
+        request.return_value.json.return_value = {'status': 'accepted', 'report_id': report['report_id']}
+        self.assertEqual(upload.upload_pending('http://nms', 'echo', request, log), 1)
+        self.assertFalse(list(minute.PENDING.glob('*.json')))
+
+    def test_restore_failure_stops_loop_before_another_capture(self):
+        with patch.object(minute, 'collect', return_value={'status': 'restore_failed', 'restore_ok': False}) as capture, \
+             patch.object(minute.os, 'geteuid', return_value=0):
+            with self.assertRaisesRegex(RuntimeError, 'restoration failed'):
+                minute.main('loop')
+        capture.assert_called_once()
+
+    def test_only_three_raw_sessions_retained_without_deleting_pending_reports(self):
+        minute.directories()
+        for i in range(5):
+            p = minute.CAPTURES / ('monitor_' + str(i)); p.mkdir()
+            (p/'test.pcap').write_bytes(b'pcap')
+        with patch.object(minute, 'run_survey', return_value=self.result):
+            minute.collect()
+        self.assertEqual(len(list(minute.CAPTURES.glob('monitor_*'))), 3)
+        self.assertEqual(len(list(minute.PENDING.glob('*.json'))), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -191,7 +191,7 @@ def archive(folder):
     return path
 
 
-def run_survey(cfg):
+def run_survey(cfg, *, details=False, make_archive=True):
     cfg = validate(cfg)
     if os.geteuid() != 0:
         raise RuntimeError('Run this manual monitor survey with sudo')
@@ -255,6 +255,8 @@ def run_survey(cfg):
                 report['status'] = 'restore_failed'
             collector.save(report)
     # Decode and compress only after AX210 has been restored and its lease released.
+    measurements = {'schema': 'ax210-monitor-survey-1', 'normalization_applied': False,
+                    'entries': [], 'counts': {}, 'errors': []}
     try:
         measurements = analyze(collector.session, report)
         report['analysis_counts'] = measurements['counts']
@@ -268,7 +270,10 @@ def run_survey(cfg):
         if report['status'] == 'completed':
             report['status'] = 'analysis_failed'
     collector.save(report)
-    output = archive(collector.session)
+    output = archive(collector.session) if make_archive else None
     print(f"Status: {report['status']}; AX210 restored: {report['restore_ok']}", flush=True)
-    print(f'Results archive: {output}', flush=True)
+    if output:
+        print(f'Results archive: {output}', flush=True)
+    if details:
+        return {'report': report, 'measurements': measurements, 'session': str(collector.session)}
     return report['status'] == 'completed' and report['restore_ok'] is True
