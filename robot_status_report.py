@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 LATEST_SCAN_FILE = Path("/tmp/latest_scan.json")
 VOICE_CONFIG_FILE = Path("/home/pi/_RunScanner/voice/voice_config.json")
 STT_ECHO_FILE = Path("/home/pi/_RunScanner/voice/stt_echo.txt")
+NET_ROOT = Path("/sys/class/net")
 
 
 def _run(cmd: list[str], timeout: float = 1.0) -> str:
@@ -59,7 +60,7 @@ def get_wifi_status(iface: str = "wlan0") -> Dict[str, Any]:
     }
 
     out = _run(["iw", "dev", iface, "link"], timeout=1.0)
-    if not out or "Not connected" in out:
+    if not re.search(r"Connected to\s+[0-9a-fA-F:]{17}", out):
         return status
 
     status["connected"] = True
@@ -129,11 +130,38 @@ def get_voice_status() -> Dict[str, Any]:
 
 
 def build_status_report() -> Dict[str, Any]:
-    iface = detect_active_wifi_iface()
-
-    if iface:
-        wifi_status = get_wifi_status(iface)
-    else:
+    # Inventory both physical radios, including a disconnected/monitor radio.
+    # No route, connection, recovery or registration changes are made here.
+    from tools.scanner_control_wifi import control_selection
+    wifi_interfaces = {}
+    for role, driver in (("control", "brcmfmac"), ("payload", "iwlwifi")):
+        selection = control_selection(driver)
+        iface = selection["interface"]
+        if not iface:
+            # The control selector deliberately excludes monitor netdevs. For
+            # telemetry only, retain the MAC while AX210 is in monitor mode.
+            monitors = []
+            try:
+                for dev in NET_ROOT.iterdir():
+                    try:
+                        if ((dev / 'type').read_text().strip() == '803' and
+                                (dev / 'device/driver').resolve(strict=True).name == driver):
+                            monitors.append(dev.name)
+                    except (OSError, RuntimeError):
+                        continue
+            except OSError:
+                pass
+            if len(monitors) == 1 and not selection.get('candidates'):
+                iface = monitors[0]
+        if iface:
+            wifi_interfaces[role] = {**get_wifi_status(iface), "driver": driver}
+        else:
+            wifi_interfaces[role] = {"iface": "", "iface_mac": "", "connected": False,
+                                     "driver": driver, "error": selection["error"]}
+    # Preserve the existing single-interface field for older consumers.
+    wifi_status = next((dict(wifi_interfaces[role]) for role in ("payload", "control")
+                        if wifi_interfaces[role].get("connected") is True), None)
+    if wifi_status is None:
         wifi_status = {
             "iface": "",
             "iface_mac": "",
@@ -147,6 +175,7 @@ def build_status_report() -> Dict[str, Any]:
 
     return {
         "wifi_status": wifi_status,
+        "wifi_interfaces": wifi_interfaces,
         "scan_status": get_scan_status(),
         "voice_status": get_voice_status(),
     }
@@ -170,7 +199,7 @@ def detect_active_wifi_iface() -> Optional[str]:
 
 def get_iface_mac(iface: str) -> str:
     try:
-        p = Path(f"/sys/class/net/{iface}/address")
+        p = NET_ROOT / iface / "address"
         return p.read_text(encoding="utf-8").strip().lower()
     except Exception:
         return ""
