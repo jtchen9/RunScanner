@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Root-owned, narrowly scoped recovery helper. Never prints credentials.
 Install at /usr/local/libexec/scanner-wifi-activate (root:root, 0755).
-Only an in-memory profile override is used; disk profiles are untouched.
+Native activation uses unchanged NetworkManager profiles. Legacy targeted
+activation uses an in-memory override; disk profiles are untouched.
 """
 import fcntl
 import importlib.util
@@ -171,14 +172,63 @@ def automatic():
     return run([NM, '--wait', '12', 'connection', 'up', 'ifname', IFACE], 13)[0]
 
 
+def native_activate(uuid, reason=None):
+    """Activate only native control Wi-Fi; NetworkManager owns AP selection.
+
+    No wpa_cli, profile mutation, explicit disconnect or AX210 operation.
+    NM enforces profile MAC, driver and other compatibility restrictions.
+    """
+    selected = _selector.control_selection()
+    if selected['driver'] != 'brcmfmac' or selected['interface'] != IFACE:
+        print('helper-skip=native-control-not-selected')
+        return 3
+    if uuid != 'auto' and (
+            field(uuid, 'connection.type') != '802-11-wireless' or
+            field(uuid, 'connection.interface-name') not in ('', '--', IFACE)):
+        print('helper-error=profile-restriction')
+        return 2
+    rc, state = run([NM, '-g', 'GENERAL.STATE', 'device', 'show', IFACE])
+    code = state.split(' ', 1)[0]
+    allowed = code in ('30', '120')
+    if uuid != 'auto':
+        allowed |= (reason == 'nms-unreachable' and code == '100')
+        allowed |= (reason == 'activation-stalled' and
+                    (code in ('40', '50', '60', '70', '80', '90') or
+                     (code == '100' and ipv4_ready() is False)))
+    if rc or not allowed:
+        print('helper-skip=state-changed')
+        return 3
+    if os.path.exists('/run/robot-network-recovery.pause'):
+        print('helper-skip=paused')
+        return 3
+    args = [NM, '--wait', '15', 'connection', 'up']
+    if uuid != 'auto':
+        args += ['uuid', uuid]
+    nm_rc, _ = run(args + ['ifname', IFACE], 17)
+    state_rc, after = run([NM, '-g', 'GENERAL.STATE', 'device', 'show', IFACE])
+    uuid_rc, active = run([NM, '-g', 'GENERAL.CON-UUID', 'device', 'show', IFACE])
+    ready = ipv4_ready()
+    matches = bool(re.fullmatch(UUID, active)) if uuid == 'auto' else active.lower() == uuid.lower()
+    result = 0 if (nm_rc == 0 and state_rc == 0 and uuid_rc == 0 and
+                   after.split(' ', 1)[0] == '100' and matches and ready is True) else 4
+    # A client timeout can leave NM still activating. Allow the worker's grace
+    # period; do not cancel a connection which may be obtaining DHCP now.
+    print(f'helper-result mode=native-profile profile={uuid} nm_rc={nm_rc} rc={result} ipv4={ready}')
+    return result
+
+
 def main():
     global IFACE
     automatic_mode = sys.argv[1:] == ['--auto']
     scanning = sys.argv[1:] == ['--rescan']
+    native_mode = (len(sys.argv) in (3, 4) and sys.argv[1] == '--native'
+                   and (sys.argv[2] == 'auto' or re.fullmatch(UUID, sys.argv[2]))
+                   and (len(sys.argv) == 3 or sys.argv[3] in
+                        ('nms-unreachable', 'activation-stalled')))
     activating = (len(sys.argv) in (3, 4) and re.fullmatch(UUID, sys.argv[1])
                   and re.fullmatch(MAC, sys.argv[2])
                   and (len(sys.argv) == 3 or sys.argv[3] == 'nms-unreachable'))
-    if os.geteuid() != 0 or not (scanning or activating or automatic_mode):
+    if os.geteuid() != 0 or not (scanning or activating or automatic_mode or native_mode):
         return 2
     IFACE = _selector.get_control_iface()
     if not IFACE:
@@ -197,6 +247,8 @@ def main():
                 return 3
             if automatic_mode:
                 return automatic()
+            if native_mode:
+                return native_activate(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
             return rescan() if scanning else activate(sys.argv[1], sys.argv[2], len(sys.argv) == 4)
         except Exception:
             print('helper-error=operation-failed')

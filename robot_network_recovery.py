@@ -13,7 +13,7 @@ import subprocess
 import time
 
 
-from tools.scanner_control_wifi import get_control_iface
+from tools.scanner_control_wifi import get_control_iface, control_selection
 
 # Preserve the existing narrowly permitted fallback on unmigrated AX210 robots.
 # Other interface names use the driver-aware root helper installed with this revision.
@@ -239,7 +239,10 @@ class NetworkRecovery:
         if state == 'unknown':
             self.note('interface unavailable, intentionally unmanaged, or inspection failed')
             return False
-        self.restore_context()
+        selected = control_selection()
+        native = selected['driver'] == 'brcmfmac' and selected['interface'] == self.iface
+        if not native:
+            self.restore_context()
         if state in ('activating', 'no-ipv4'):
             if self.activating_since is None:
                 self.activating_since = now
@@ -261,6 +264,8 @@ class NetworkRecovery:
             elif state != 'disconnected':
                 self.note(f'unhandled state={state}')
                 return False
+        if native:
+            return self.recover_native(state)
         # Refresh a stale scan during an outage, never on the healthy path.
         # The helper independently guards disabled/unmanaged interfaces.
         if self.context and now >= self.scan_at:
@@ -316,4 +321,41 @@ class NetworkRecovery:
                 if line.startswith(('helper-result ', 'helper-error=', 'helper-skip=')):
                     self.log('NET_RECOVERY ' + line)
         self.log(f'NET_RECOVERY result rc={rc}; next eligible in {delay}s; no command replay')
+        return True
+
+    def recover_native(self, state):
+        """Let NM activate the control profile without supplicant/BSSID overrides.
+
+        Called only after failed()'s outage, pause and activation grace gates.
+        The privileged helper independently checks the selected driver/state.
+        """
+        current = wifi_state(iface=self.iface)
+        if os.path.exists(PAUSE) or current != state:
+            return False  # the link changed while we were inspecting it
+        uuid = self.context[0] if self.context else 'auto'
+        if uuid == 'auto' and current != 'disconnected':
+            rc, active = run(['/usr/bin/nmcli', '-g', 'GENERAL.CON-UUID',
+                              'device', 'show', self.iface], 2)
+            if rc or not re.fullmatch(UUID, active):
+                self.note('waiting for a saved control profile before reactivation')
+                return False
+            uuid = active
+        args = ['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate',
+                '--native', uuid]
+        if current == 'connected':
+            args.append('nms-unreachable')
+        elif current in ('activating', 'no-ipv4'):
+            args.append('activation-stalled')
+        self.log(f'NET_RECOVERY state={current} mode=native-profile profile={uuid}')
+        rc, output = run(args, 45)
+        end = self.clock()
+        if current == 'connected':
+            self.connected_attempt_at = end + 30
+        self.activating_since = None
+        self.next_at = end + 25
+        # Do not reset the outage here: only a bound NMS probe can do that.
+        for line in output.splitlines():
+            if line.startswith(('helper-result ', 'helper-error=', 'helper-skip=')):
+                self.log('NET_RECOVERY ' + line)
+        self.log(f'NET_RECOVERY result rc={rc}; next eligible in 25s; no command replay')
         return True

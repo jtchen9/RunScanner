@@ -13,6 +13,10 @@ class PollSuccessRecoveryTests(unittest.TestCase):
             p = patch.object(recovery, target, return_value=value)
             p.start()
             self.addCleanup(p.stop)
+        driver = patch.object(recovery, 'control_selection', return_value={
+            'driver': 'brcmfmac', 'interface': 'wlan0'})
+        driver.start()
+        self.addCleanup(driver.stop)
         self.agent = recovery.NetworkRecovery(self.logs.append, clock=lambda: self.now)
         self.agent.refresh_at = 999  # Link checks must not wait for cached context.
         for p in (patch.object(self.agent, 'restore_context'),
@@ -29,7 +33,7 @@ class PollSuccessRecoveryTests(unittest.TestCase):
             self.now = 10
             self.agent.nms_ok()
             run.assert_called_once_with(
-                ['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate', '--auto'], 14)
+                ['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate', '--native', 'auto'], 45)
             self.assertEqual(self.agent.started, 0)  # nmcli success is not health.
             self.now = 20
             self.agent.nms_ok()
@@ -83,7 +87,7 @@ class PollSuccessRecoveryTests(unittest.TestCase):
             run.assert_not_called()
             self.now = 40
             self.agent.nms_ok()
-            self.assertEqual(run.call_args.args[0][-1], 'AA:BB:CC:DD:EE:01')
+            self.assertEqual(run.call_args.args[0][-1], 'activation-stalled')
             self.assertEqual(self.agent.started, 0)
 
 

@@ -97,6 +97,10 @@ class NativeAgentTests(unittest.TestCase):
         mocked = patch.object(r, 'get_control_iface', return_value='wlan0')
         self.select = mocked.start()
         self.addCleanup(mocked.stop)
+        driver = patch.object(r, 'control_selection', side_effect=lambda: {
+            'driver': 'brcmfmac', 'interface': self.select.return_value})
+        driver.start()
+        self.addCleanup(driver.stop)
         self.now = 0
         self.agent = r.NetworkRecovery(lambda _: None, clock=lambda: self.now)
 
@@ -112,7 +116,7 @@ class NativeAgentTests(unittest.TestCase):
             self.assertFalse(self.agent.failed('offline'))
             self.now = 5
             self.assertTrue(self.agent.failed('offline'))
-            self.assertEqual(run.call_args.args[0], ['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate', '--auto'])
+            self.assertEqual(run.call_args.args[0], ['/usr/bin/sudo', '-n', '/usr/local/libexec/scanner-wifi-activate', '--native', 'auto'])
 
     def test_missing_native_does_not_invoke_any_recovery_command(self):
         self.select.return_value = None
@@ -176,7 +180,7 @@ class NativeHelperTests(unittest.TestCase):
             self.assertEqual(h.main(), 2)
             run.assert_not_called()
 
-    def test_targeted_native_activation_checks_profile_mac_and_uses_native_commands(self):
+    def test_legacy_targeted_activation_still_checks_profile_mac_and_selected_interface(self):
         for mac, wanted in [(MAC, 0), ('20:bd:1d:d9:4f:72', 2)]:
             fields = {'connection.type': '802-11-wireless', 'connection.interface-name': '',
                       '802-11-wireless.bssid': '', '802-11-wireless.mac-address': mac}

@@ -40,6 +40,7 @@ class RecoveryTimingTests(unittest.TestCase):
         rows=[('',bssid,'80','WPA2','Demo')]
         with patch.object(policy,'get_control_iface',return_value='wlan0'), \
              patch.object(policy,'wifi_state',return_value='disconnected'), \
+             patch.object(policy,'control_selection',return_value={'driver':'brcmfmac','interface':'wlan0'}), \
              patch.object(policy,'visible',return_value=rows), \
              patch.object(policy.os.path,'exists',return_value=False), \
              patch.object(policy,'run',return_value=(0,'')) as run:
@@ -54,7 +55,7 @@ class RecoveryTimingTests(unittest.TestCase):
             worker.check_once(recovery)
             activations=[c.args[0] for c in run.call_args_list if uuid in c.args[0]]
             self.assertEqual(activations,[['/usr/bin/sudo','-n',
-                '/usr/local/libexec/scanner-wifi-activate',uuid,bssid]])
+                '/usr/local/libexec/scanner-wifi-activate','--native',uuid]])
             probe.assert_not_called()
 
     def test_unmanaged_interface_stays_unmanaged(self):
