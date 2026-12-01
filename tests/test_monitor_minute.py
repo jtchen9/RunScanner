@@ -64,6 +64,27 @@ class MinuteTests(unittest.TestCase):
                 minute.main('loop')
         capture.assert_called_once()
 
+    def test_cancelled_survey_is_saved_before_interruption_propagates(self):
+        self.result['report'].update(status='interrupted', restore_ok=True)
+        with patch.object(minute, 'run_survey', return_value=self.result):
+            with self.assertRaises(KeyboardInterrupt):
+                minute.collect()
+        saved = json.loads(next(minute.PENDING.glob('*.json')).read_text())
+        self.assertEqual(saved['status'], 'interrupted')
+        self.assertTrue(saved['restore_ok'])
+
+    def test_cancelled_survey_with_restore_failure_is_not_a_clean_interrupt(self):
+        # run_survey gives restoration failure precedence over cancellation.
+        self.result['report'].update(status='restore_failed', restore_ok=False)
+        self.result['report']['error'] = 'KeyboardInterrupt: '
+        with patch.object(minute, 'run_survey', return_value=self.result), \
+             patch.object(minute.os, 'geteuid', return_value=0):
+            with self.assertRaisesRegex(RuntimeError, 'restoration failed'):
+                minute.main('loop')
+        saved = json.loads(next(minute.PENDING.glob('*.json')).read_text())
+        self.assertEqual(saved['status'], 'restore_failed')
+        self.assertFalse(saved['restore_ok'])
+
     def test_only_three_raw_sessions_retained_without_deleting_pending_reports(self):
         minute.directories()
         for i in range(5):

@@ -39,6 +39,8 @@ Group=root
 ExecStart=
 ExecStart=/usr/bin/python3 /opt/_RunScanner/tools/scan_ax210_minute.py loop
 Restart=no
+# The runner returns 130 after cancellation; restoration failures remain errors.
+SuccessExitStatus=130
 TimeoutStopSec=120
 KillMode=mixed
 UNIT
