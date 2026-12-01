@@ -112,13 +112,17 @@ def main() -> None:
             from monitor_minute import enabled
             from monitor_upload import upload_pending, PENDING
             # Pending monitor reports survive mode changes and NMS outages.
-            if enabled() or any(PENDING.glob('*.json')):
-                scanner, base = read_scanner_name(), get_nms_base()
-                if scanner and base:
-                    upload_pending(base, scanner, control_request, log)
-                if enabled():
-                    time.sleep(5)
-                    continue
+            if any(PENDING.glob('*.json')):
+                scanner = read_scanner_name()
+                if scanner:
+                    base = get_nms_base()
+                    if base:
+                        upload_pending(base, scanner, control_request, log)
+            # An idle monitor uploader only watches its local queue. Native
+            # control reachability and recovery remain the agent's job.
+            if enabled():
+                time.sleep(5)
+                continue
             if not wait_for_scan_file(WAIT_SCAN_MAX_SEC):
                 log(f"skip upload: {str(LATEST_JSON_FILE)} not ready after {WAIT_SCAN_MAX_SEC}s")
             else:
