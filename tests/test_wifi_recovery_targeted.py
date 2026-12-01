@@ -286,10 +286,10 @@ class OutageRegressionTests(unittest.TestCase):
             now[0] = 40; recovery.failed('test')
             self.assertEqual(sum(c.args[0][-1] == '--rescan' for c in run.call_args_list), 1)
 
-    def test_nms_success_resets_outage_and_stops_intervention(self):
+    def test_nms_success_with_healthy_control_resets_outage_and_stops_intervention(self):
         recovery = r.NetworkRecovery(lambda _: None, clock=lambda: 100)
         recovery.started = 0; recovery.tried = {ROWS[0][1]: 80}; recovery.connected_attempt_at = 130
-        with patch.object(r, 'run', return_value=(1, '')), patch.object(r, 'visible', return_value=[]):
+        with patch.object(r, 'wifi_state', return_value='connected'), patch.object(r, 'run', return_value=(1, '')), patch.object(r, 'visible', return_value=[]):
             recovery.nms_ok()
         self.assertIsNone(recovery.started)
         self.assertEqual(recovery.tried, {})

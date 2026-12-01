@@ -24,6 +24,7 @@ TOP_LEVEL_FILES=(
   common_log.py
   common_nms.py
   common_register.py
+  control_http.py
   config.py
   main.py
   make_bundle.sh
@@ -31,6 +32,10 @@ TOP_LEVEL_FILES=(
   register.py
   register_until_ok.sh
   robot_agent.py
+  robot_control_recovery.py
+  robot_control_heartbeat.py
+  robot_network_recovery.py
+  robot_status_report.py
   robot_agent_handlers.py
   robot_dispatch.py
   robot_handlers_audio.py
@@ -45,6 +50,7 @@ TOP_LEVEL_FILES=(
 )
 
 REQUIRED_DIRS=(
+  tools
   autostart
   av
   services

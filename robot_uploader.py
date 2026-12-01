@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import requests
+from control_http import request as control_request
 
 from common_log import append_log_line
 
@@ -84,7 +85,7 @@ def post_once() -> bool:
     headers = {"Content-Type": "application/octet-stream"}
 
     try:
-        r = requests.post(url, data=body, headers=headers, timeout=HTTP_TIMEOUT_SEC)
+        r = control_request('POST', url, data=body, headers=headers, timeout=HTTP_TIMEOUT_SEC)
         if 200 <= r.status_code < 300:
             log(f"UPLOAD ok scanner={scanner} via={nms_base} status={r.status_code} bytes={len(body)}")
 

@@ -10,7 +10,20 @@ PENDING_TS_B64_FILE="/opt/_RunScanner/pending_tailscaled_state.b64"
 
 TS_STATE_FILE="/var/lib/tailscale/tailscaled.state"
 
+# RuntimeDirectory is created by scanner-agent.service. This owner remains
+# independent while registration (including location capture) is blocked.
+$PY /opt/_RunScanner/robot_control_recovery.py &
+CONTROL_RECOVERY_PID=$!
+stop_control_recovery() {
+  kill "$CONTROL_RECOVERY_PID" 2>/dev/null || true
+  wait "$CONTROL_RECOVERY_PID" 2>/dev/null || true
+}
+trap stop_control_recovery EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
 while true; do
+  kill -0 "$CONTROL_RECOVERY_PID" 2>/dev/null || { echo "Control recovery worker exited" >&2; exit 2; }
   set +e
   $PY "$REG"
   RC=$?

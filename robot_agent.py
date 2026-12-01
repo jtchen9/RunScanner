@@ -9,7 +9,8 @@ import subprocess
 
 from common_log import append_log_line
 from common_nms import fetch_commands, ack_command
-from robot_network_recovery import NetworkRecovery
+from robot_control_recovery import RecoveryWorker
+from robot_control_heartbeat import BusyHeartbeat
 from robot_dispatch import dispatch
 from robot_agent_handlers import (
     get_av_streaming_flag,
@@ -67,12 +68,11 @@ def run_register_once() -> None:
         pass
 
 
-def main() -> None:
+def run_loop(heartbeat) -> None:
     log(f"agent started poll={POLL_INTERVAL_SEC}s limit={POLL_LIMIT}")
 
-    recovery = NetworkRecovery(log)
-
     while True:
+        cycle_started = time.monotonic()
         scanner = read_scanner_name()
         if not scanner:
             log("scanner_name.txt missing/empty; attempt registration")
@@ -86,9 +86,7 @@ def main() -> None:
         nms_base = get_nms_base()
         if not nms_base:
             log(f"offline: no NMS reachable; retry in {OFFLINE_RETRY_SEC}s")
-            attempted = recovery.failed("NMS discovery failed")
-            if not attempted:
-                time.sleep(OFFLINE_RETRY_SEC)
+            time.sleep(OFFLINE_RETRY_SEC)
             continue
 
         mobility_report = get_mobility_report_payload()
@@ -109,14 +107,9 @@ def main() -> None:
         )
         if not ok:
             log(f"poll fail scanner={scanner} via={nms_base} {payload}")
-            attempted = False
-            if payload.get("transport_failure"):
-                attempted = recovery.failed("NMS poll transport failure")
-            if not attempted:
-                time.sleep(POLL_INTERVAL_SEC)
+            time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
             continue
 
-        recovery.nms_ok()
         sent_ids = {record["record_id"] for record in traffic_records}
         acknowledge_records([record_id for record_id in payload.get("traffic_ack_ids", [])
                              if record_id in sent_ids])
@@ -131,77 +124,89 @@ def main() -> None:
 
         cmds = payload.get("commands") or []
         if not cmds:
-            time.sleep(POLL_INTERVAL_SEC)
+            time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
             continue
 
-        for item in cmds:
-            try:
-                xid, fields = item
-            except Exception:
-                log(f"bad command item: {item}")
-                continue
+        # Keep execution serial. The heartbeat endpoint cannot dequeue commands
+        # or acknowledge mobility results while this batch is executing.
+        with heartbeat.during(nms_base, scanner):
+            for item in cmds:
+                try:
+                    xid, fields = item
+                except Exception:
+                    log(f"bad command item: {item}")
+                    continue
 
-            fields = fields or {}
-            cmd_id = (fields.get("cmd_id") or "").strip()
-            action = (fields.get("action") or "").strip()
-            execute_at = (fields.get("execute_at") or "").strip()
+                fields = fields or {}
+                cmd_id = (fields.get("cmd_id") or "").strip()
+                action = (fields.get("action") or "").strip()
+                execute_at = (fields.get("execute_at") or "").strip()
 
-            if not cmd_id:
-                log(f"skip command without cmd_id xid={xid} action={action}")
-                continue
+                if not cmd_id:
+                    log(f"skip command without cmd_id xid={xid} action={action}")
+                    continue
 
-            log(f"EXEC cmd_id={cmd_id} action={action} execute_at={execute_at} xid={xid}")
-            log(f"CMD_FIELDS cmd_id={cmd_id} fields={fields}")
+                log(f"EXEC cmd_id={cmd_id} action={action} execute_at={execute_at} xid={xid}")
+                log(f"CMD_FIELDS cmd_id={cmd_id} fields={fields}")
 
-            if action == "bundle.apply":
-                # Disruptive command: ACK first so NMS will not keep re-issuing it.
-                pre_status = "ok"
-                pre_detail = "bundle.apply accepted; robot will install bundle and reboot"
+                if action == "bundle.apply":
+                    # Disruptive command: ACK first so NMS will not keep re-issuing it.
+                    pre_status = "ok"
+                    pre_detail = "bundle.apply accepted; robot will install bundle and reboot"
 
-                ack_command(
-                    nms_base=nms_base,
-                    scanner=scanner,
-                    cmd_id=cmd_id,
-                    status=pre_status,
-                    detail=pre_detail,
-                    http_timeout_sec=HTTP_TIMEOUT_SEC,
-                    ts_func=local_ts,
-                    log_func=log,
-                )
-                log(f"PRE-ACK cmd_id={cmd_id} status={pre_status} detail={pre_detail}")
-                log(f"BUNDLE: begin apply after pre-ack cmd_id={cmd_id}")
-                
-                status, detail = dispatch(
-                    nms_base=nms_base,
-                    scanner=scanner,
-                    cmd_fields=fields,
-                    http_timeout_sec=HTTP_TIMEOUT_SEC,
-                    log_func=log,
-                )
-                log(f"RESULT cmd_id={cmd_id} status={status} detail={detail}")
+                    ack_command(
+                        nms_base=nms_base,
+                        scanner=scanner,
+                        cmd_id=cmd_id,
+                        status=pre_status,
+                        detail=pre_detail,
+                        http_timeout_sec=HTTP_TIMEOUT_SEC,
+                        ts_func=local_ts,
+                        log_func=log,
+                    )
+                    log(f"PRE-ACK cmd_id={cmd_id} status={pre_status} detail={pre_detail}")
+                    log(f"BUNDLE: begin apply after pre-ack cmd_id={cmd_id}")
 
-            else:
-                status, detail = dispatch(
-                    nms_base=nms_base,
-                    scanner=scanner,
-                    cmd_fields=fields,
-                    http_timeout_sec=HTTP_TIMEOUT_SEC,
-                    log_func=log,
-                )
-                log(f"RESULT cmd_id={cmd_id} status={status} detail={detail}")
+                    status, detail = dispatch(
+                        nms_base=nms_base,
+                        scanner=scanner,
+                        cmd_fields=fields,
+                        http_timeout_sec=HTTP_TIMEOUT_SEC,
+                        log_func=log,
+                    )
+                    log(f"RESULT cmd_id={cmd_id} status={status} detail={detail}")
 
-                ack_command(
-                    nms_base=nms_base,
-                    scanner=scanner,
-                    cmd_id=cmd_id,
-                    status=status,
-                    detail=detail,
-                    http_timeout_sec=HTTP_TIMEOUT_SEC,
-                    ts_func=local_ts,
-                    log_func=log,
-                )
+                else:
+                    status, detail = dispatch(
+                        nms_base=nms_base,
+                        scanner=scanner,
+                        cmd_fields=fields,
+                        http_timeout_sec=HTTP_TIMEOUT_SEC,
+                        log_func=log,
+                    )
+                    log(f"RESULT cmd_id={cmd_id} status={status} detail={detail}")
 
-        time.sleep(POLL_INTERVAL_SEC)
+                    ack_command(
+                        nms_base=nms_base,
+                        scanner=scanner,
+                        cmd_id=cmd_id,
+                        status=status,
+                        detail=detail,
+                        http_timeout_sec=HTTP_TIMEOUT_SEC,
+                        ts_func=local_ts,
+                        log_func=log,
+                    )
+        time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
+
+
+def main() -> None:
+    recovery = RecoveryWorker(log).start()
+    heartbeat = BusyHeartbeat(log, interval=POLL_INTERVAL_SEC).start()
+    try:
+        run_loop(heartbeat)
+    finally:
+        heartbeat.stop()
+        recovery.stop()
 
 
 if __name__ == "__main__":
@@ -209,4 +214,3 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         pass
-    

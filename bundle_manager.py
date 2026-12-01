@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Tuple
 
 import requests
+from control_http import shared_request as control_request
 
 from config import (
     BASE_DIR,
@@ -79,7 +80,7 @@ def stop_robot_services() -> None:
 
 
 def _download_bundle(url: str, dst_zip: Path) -> None:
-    r = requests.get(url, stream=True, timeout=HTTP_TIMEOUT)
+    r = control_request('GET', url, stream=True, timeout=HTTP_TIMEOUT)
     r.raise_for_status()
     with dst_zip.open("wb") as f:
         for chunk in r.iter_content(chunk_size=8192):

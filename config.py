@@ -68,9 +68,10 @@ def get_bundle_version() -> str:
 def _probe_nms(base: str) -> bool:
     """Return True if NMS /health responds."""
     try:
-        req = urllib.request.Request(f"{base}/health")
-        with urllib.request.urlopen(req, timeout=NMS_TIMEOUT_SEC) as response:
-            return response.status == 200
+        # AP registration uses its normal WAN path; robots use selected control Wi-Fi.
+        from control_http import shared_request
+        with shared_request('GET', f"{base}/health", timeout=NMS_TIMEOUT_SEC) as response:
+            return response.status_code == 200
     except Exception:
         return False
 
@@ -124,10 +125,22 @@ def _scan_subnet_for_nms() -> Optional[str]:
     return None
 
 def _write_nms_cache(base: str) -> None:
+    temporary = None
     try:
-        NMS_CACHE_FILE.write_text(base, encoding="utf-8")
+        import tempfile
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                dir=NMS_CACHE_FILE.parent, prefix='.nms-base-', delete=False) as stream:
+            stream.write(base)
+            temporary = stream.name
+        os.replace(temporary, NMS_CACHE_FILE)
     except Exception:
         pass
+    finally:
+        if temporary:
+            try:
+                Path(temporary).unlink(missing_ok=True)
+            except OSError:
+                pass
 
 def discover_nms_base(force: bool = False) -> Optional[str]:
     """

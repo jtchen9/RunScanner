@@ -101,7 +101,7 @@ class NativeAgentTests(unittest.TestCase):
         self.agent = r.NetworkRecovery(lambda _: None, clock=lambda: self.now)
 
     def test_nms_success_reads_only_native_status(self):
-        with patch.object(r, 'run', return_value=(0, UID)) as run, patch.object(r, 'visible', return_value=[('*', AP, '80', 'WPA2', 'AP3')]) as visible:
+        with patch.object(r, 'wifi_state', return_value='connected'), patch.object(r, 'run', return_value=(0, UID)) as run, patch.object(r, 'visible', return_value=[('*', AP, '80', 'WPA2', 'AP3')]) as visible:
             self.agent.nms_ok()
         self.assertEqual(run.call_args.args[0][-1], 'wlan0')
         visible.assert_called_once_with('wlan0')

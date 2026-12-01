@@ -32,6 +32,7 @@ TOP_LEVEL_FILES=(
   common_log.py
   common_nms.py
   common_register.py
+  control_http.py
   config.py
   ap_make_bundle.sh
   ap_installer.sh

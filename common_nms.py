@@ -3,6 +3,7 @@ import json
 from typing import Any, Dict, Tuple, Callable, Optional
 
 import requests
+from control_http import request as control_request
 
 
 def fetch_commands(
@@ -37,7 +38,7 @@ def fetch_commands(
     }
 
     try:
-        r = requests.post(url, json=body, timeout=http_timeout_sec)
+        r = control_request('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200:
             return False, {"error": f"http {r.status_code}", "text": r.text[:200]}
         return True, r.json()
@@ -69,7 +70,7 @@ def ack_command(
         "finished_at": ts_func(),
     }
     try:
-        r = requests.post(url, json=body, timeout=http_timeout_sec)
+        r = control_request('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200 and log_func is not None:
             log_func(f"ACK fail cmd_id={cmd_id} http={r.status_code} body={r.text[:200]}")
     except Exception as e:

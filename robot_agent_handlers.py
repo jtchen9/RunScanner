@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import requests
+from control_http import request as control_request
 import json
 from pathlib import Path
 
@@ -100,7 +101,7 @@ def report_installed_bundle(
     url = f"{nms_base}/bootstrap/report/{scanner}"
     body = {"installed_version": installed_version}
     try:
-        r = requests.post(url, json=body, timeout=http_timeout_sec)
+        r = control_request('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200:
             log_func(f"BOOTSTRAP report fail http={r.status_code} body={r.text[:200]}")
     except Exception as e:

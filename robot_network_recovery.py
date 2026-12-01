@@ -1,7 +1,8 @@
 """Paced, failure-triggered Wi-Fi recovery owned by scanner-agent only.
 
-No background thread, motion commands, daemon restarts, or command replay.
-Recovery resets only after a successful NMS poll, not after nmcli succeeds.
+No motion commands, daemon restarts, or command replay. One external worker owns this state.
+Recovery resets after a control-bound NMS health response and usable control
+interface, not merely after nmcli succeeds.
 """
 import re
 import ipaddress
@@ -190,9 +191,20 @@ class NetworkRecovery:
     def nms_ok(self):
         if not self.select_interface():
             return
+        # The selected link may disappear immediately after a bound health
+        # response. Do not reset its outage timer without rechecking it.
+        # Reuse the same paced recovery and privileged helper, not a second
+        # watchdog. This check is intentionally before the context refresh timer.
+        state = wifi_state(iface=self.iface)
+        if state in ('disconnected', 'activating', 'no-ipv4'):
+            self.failed(f'control interface {self.iface} state={state} after successful NMS health probe')
+            return
+        if state != 'connected':
+            self.note('NMS reachable but control interface health unconfirmed; no recovery reset')
+            return
         now = self.clock()
         if self.started is not None:
-            self.log('NET_RECOVERY NMS poll restored')
+            self.log('NET_RECOVERY control-bound NMS reachability restored')
             self.refresh_at = 0
         self.started = None
         self.tried.clear()

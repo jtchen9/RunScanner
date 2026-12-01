@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 
 import requests
+from control_http import shared_request as control_request
 from config import get_ax210_iface
 MOBILITY_CAPTURE_SCRIPT = "/opt/_RunScanner/robot_mobility_location_capture.py"
 
@@ -235,7 +236,7 @@ def perform_registration(
         body["mobility_report_at_registration"] = mobility_report
 
     try:
-        r = requests.post(url, json=body, timeout=http_timeout_sec)
+        r = control_request('POST', url, json=body, timeout=http_timeout_sec)
     except Exception as e:
         detail = f"POST failed: {e}"
         write_last_register(
