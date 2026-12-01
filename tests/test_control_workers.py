@@ -20,7 +20,8 @@ class WorkerTests(unittest.TestCase):
             recovered = threading.Event()
             recovery.failed.side_effect = lambda reason: recovered.set()
             worker = RecoveryWorker(Mock(), interval=.01, lock_path=Path(temp)/'lock',
-                                    probe=lambda: False, factory=lambda log: recovery).start()
+                                    probe=lambda: False, factory=lambda log: recovery,
+                                    state_reader=lambda **kw: 'connected').start()
             try:
                 self.assertTrue(recovered.wait(1))
                 recovery.failed.assert_called()
@@ -32,9 +33,11 @@ class WorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             first_probe, second_probe = threading.Event(), threading.Event()
             first = RecoveryWorker(Mock(), interval=.01, lock_path=Path(temp)/'lock',
-                                   probe=lambda: first_probe.set() or True, factory=lambda log: Mock()).start()
+                                   probe=lambda: first_probe.set() or True, factory=lambda log: Mock(),
+                                   state_reader=lambda **kw: 'connected').start()
             second = RecoveryWorker(Mock(), interval=.01, lock_path=Path(temp)/'lock',
-                                    probe=lambda: second_probe.set() or True, factory=lambda log: Mock())
+                                    probe=lambda: second_probe.set() or True, factory=lambda log: Mock(),
+                                    state_reader=lambda **kw: 'connected')
             try:
                 self.assertTrue(first_probe.wait(1))
                 second.start()

@@ -70,7 +70,7 @@ def _probe_nms(base: str) -> bool:
     try:
         # AP registration uses its normal WAN path; robots use selected control Wi-Fi.
         from control_http import shared_request
-        with shared_request('GET', f"{base}/health", timeout=NMS_TIMEOUT_SEC) as response:
+        with shared_request('GET', f"{base.rstrip('/')}/health", timeout=NMS_TIMEOUT_SEC) as response:
             return response.status_code == 200
     except Exception:
         return False
@@ -153,6 +153,7 @@ def discover_nms_base(force: bool = False) -> Optional[str]:
     """
 
     # 1. cached
+    cached = ""
     if not force and NMS_CACHE_FILE.exists():
         try:
             cached = NMS_CACHE_FILE.read_text(encoding="utf-8").strip()
@@ -162,7 +163,9 @@ def discover_nms_base(force: bool = False) -> Optional[str]:
         if cached and _probe_nms(cached):
             return cached
 
-    if _probe_nms(FIXED_NMS_BASE):
+    # A failed cached probe must not spend another full timeout on the exact
+    # same fixed endpoint. Force discovery still probes the fixed endpoint.
+    if cached.rstrip('/') != FIXED_NMS_BASE.rstrip('/') and _probe_nms(FIXED_NMS_BASE):
         _write_nms_cache(FIXED_NMS_BASE)
         return FIXED_NMS_BASE
 

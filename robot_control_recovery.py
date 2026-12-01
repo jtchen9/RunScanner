@@ -10,16 +10,18 @@ import signal
 import threading
 
 from config import get_nms_base
-from robot_network_recovery import NetworkRecovery
+from robot_network_recovery import NetworkRecovery, wifi_state
 
 LOCK = Path('/run/scanner-agent/control-recovery.lock')
 
 
 class RecoveryWorker:
     def __init__(self, log, interval=5, lock_path=LOCK, probe=get_nms_base,
-                 factory=NetworkRecovery):
+                 factory=NetworkRecovery, state_reader=wifi_state):
         self.log, self.interval = log, interval
         self.lock_path, self.probe, self.factory = Path(lock_path), probe, factory
+        self.state_reader = state_reader
+        self.last_state = None
         self.stop_event = threading.Event()
         self.thread = None
 
@@ -32,6 +34,27 @@ class RecoveryWorker:
         self.stop_event.set()
         if self.thread:
             self.thread.join(timeout=2)
+
+    def check_once(self, recovery):
+        if not recovery.select_interface():
+            return
+        state = self.state_reader(iface=recovery.iface)
+        observed = (recovery.iface, state)
+        if observed != self.last_state:
+            self.log(f'CONTROL_RECOVERY interface={recovery.iface} state={state}')
+            self.last_state = observed
+        if state != 'connected':
+            # Do not spend HTTP timeout budgets on an interface already known
+            # to be disconnected or awaiting an IP. The existing recovery
+            # policy owns pacing, activation grace and unmanaged/pause guards.
+            recovery.failed(f'control interface {recovery.iface} state={state}')
+            return
+        # A connected interface may still have lost its AP/backhaul path.
+        # Keep the bound NMS probe for that case and retain its normal timeout.
+        if self.probe():
+            recovery.nms_ok()
+        else:
+            recovery.failed('control-bound NMS health probe failed')
 
     def run(self):
         # Retry lock acquisition: a registration worker may still be unwinding.
@@ -47,12 +70,7 @@ class RecoveryWorker:
                     recovery = self.factory(self.log)
                     while not self.stop_event.is_set():
                         try:
-                            # This probe uses the same device-bound transport as
-                            # NMS requests. A working AX210 route cannot mask loss.
-                            if self.probe():
-                                recovery.nms_ok()
-                            else:
-                                recovery.failed('control-bound NMS health probe failed')
+                            self.check_once(recovery)
                         except Exception as exc:
                             self.log(f'CONTROL_RECOVERY probe error: {type(exc).__name__}: {exc}')
                             recovery.failed('control health inspection failed')
