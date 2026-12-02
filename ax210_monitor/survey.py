@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 import zipfile
 
 from ax210_radio import RadioLease
+from control_http import request as control_request
+from tools.scanner_control_wifi import control_selection
 from .capture import Collector, enabled_frequencies, run, utc
 from .results import analyze
 
@@ -93,16 +95,18 @@ def control_preflight(collector):
     # or substitute a cached endpoint when registration is still in progress.
     host = str(ipaddress.IPv4Address(url.hostname))
     port = url.port or (443 if url.scheme == 'https' else 80)
-    route = json.loads(collector.checked(['ip', '-j', '-4', 'route', 'get', host,
-                                         'ipproto', 'tcp', 'dport', str(port)]))
-    if not route or route[0].get('dev') != iface:
-        raise RuntimeError('NMS traffic does not route through native Wi-Fi; AX210 left unchanged')
-    source = route[0].get('prefsrc') or route[0].get('src')
-    if source not in addresses:
-        raise RuntimeError('NMS route does not select a native-Wi-Fi source address')
+    if control_selection()['interface'] != iface:
+        raise RuntimeError('NMS control client is not configured to use native Wi-Fi')
+    health_url = f'{url.scheme}://{host}:{port}/health'
+    try:
+        with control_request('GET', health_url, timeout=(3, 3), allow_redirects=False) as response:
+            if response.status_code != 200:
+                raise RuntimeError(f'NMS health check returned HTTP {response.status_code}')
+    except Exception as exc:
+        raise RuntimeError(f'NMS health check failed over {iface}: {exc}') from exc
     return {'iface': iface, 'mac': (NET / iface / 'address').read_text().strip(),
-            'addresses': addresses, 'nms_host': host, 'nms_port': port, 'route': route,
-            'link': link}
+            'addresses': addresses, 'nms_host': host, 'nms_port': port,
+            'control_probe': 'native_bound_http_health', 'link': link}
 
 
 class SurveyCollector(Collector):
