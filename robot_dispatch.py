@@ -100,7 +100,7 @@ def dispatch(
     # scan
     # =====================
     if action == "scan.start":
-        ok, detail = exec_scan_start()
+        ok, detail = exec_scan_start(cmd_fields.get("scan_5ghz_primary_mhz"))
         return ("ok" if ok else "error"), detail
 
     if action == "scan.stop":

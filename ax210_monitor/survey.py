@@ -35,11 +35,16 @@ def validate(cfg):
         raise ValueError('Provide 1..64 explicit receiver profiles')
     seen = set()
     for p in plan:
-        if set(p) != {'primary_mhz', 'width_mhz', 'center_mhz'} or any(type(v) is not int for v in p.values()):
+        required = {'primary_mhz', 'width_mhz', 'center_mhz'}
+        if (not required <= p.keys() or p.keys() - required - {'controller_primary'}
+                or any(type(p[k]) is not int for k in required)):
             raise ValueError('Each profile requires integer primary_mhz, width_mhz, center_mhz')
         f, w, c = p['primary_mhz'], p['width_mhz'], p['center_mhz']
         if w not in (20, 40, 80, 160) or f not in range(c - w // 2 + 10, c + w // 2, 20):
             raise ValueError('Invalid primary / width / center combination')
+        if 'controller_primary' in p and (p['controller_primary'] is not True
+                or not 5000 < f < 5925 or w != 20 or c != f):
+            raise ValueError('Invalid controller-primary capture profile')
         key = (f, w, c)
         if key in seen:
             raise ValueError('Duplicate capture profile')

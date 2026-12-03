@@ -129,7 +129,8 @@ def rejection(row, truncated, profile):
     expected = ((freq - 2407) // 5 if 2412 <= freq <= 2472 else 14 if freq == 2484
                 else (freq - 5000) // 5 if 5000 < freq < 5925
                 else (freq - 5950) // 5 if 5955 <= freq <= 7115 else None)
-    if channel is not None and expected is not None and channel != expected:
+    if (channel is not None and expected is not None and channel != expected
+            and not profile.get('controller_primary')):
         return 'advertised_channel_mismatch'
     if row.get('chain0_dbm') is None and row.get('chain1_dbm') is None:
         return 'missing_both_chain_signals'
@@ -152,7 +153,7 @@ COLUMNS = ('file', 'record', 'timestamp_epoch', 'profile_primary_mhz', 'profile_
            'fcs_included', 'fcs_crc_matches', 'bad_fcs_flag', 'retry', 'operation_ies', 'exclusion')
 GROUP_FIELDS = ('bssid', 'transmitter', 'mbssid_index', 'mbssid_max_indicator', 'ssid_hex', 'reported_frequency_mhz', 'subtype', 'phy',
                 'legacy_rate_mbps', 'mcs', 'nss', 'bandwidth_mhz',
-                'profile_primary_mhz', 'profile_width_mhz')
+                'profile_primary_mhz', 'profile_width_mhz', 'advertised_channel')
 
 
 def analyze(folder, manifest):

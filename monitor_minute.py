@@ -16,6 +16,7 @@ from ax210_monitor.survey import run_survey
 
 ROOT = Path(__file__).resolve().parent
 MODE_FILE = Path('/etc/scanner/scan-mode')
+STARTUP_PRIMARY_FILE = Path('/run/scanner-agent/scan-5ghz-primary')
 PENDING = ROOT / 'monitor_reports/pending'
 CAPTURES = ROOT / 'monitor_reports/captures'
 LATEST = ROOT / 'monitor_reports/latest.json'
@@ -29,6 +30,25 @@ CONFIG = {
     'dwell_seconds': 3, 'monitor_seconds': 20, 'session_mb': 32, 'min_free_mb': 512,
 }
 SCHEMA = 'ax210-minute-report-1'
+
+
+def parse_startup_primary(value):
+    freq = int(value)
+    if freq not in range(5005, 5925, 5):
+        raise ValueError('invalid startup 5 GHz frequency')
+    return freq
+
+
+def scan_config(mode):
+    config = copy.deepcopy(CONFIG)
+    if mode == 'loop' and STARTUP_PRIMARY_FILE.exists():
+        freq = parse_startup_primary(STARTUP_PRIMARY_FILE.read_text(encoding='ascii'))
+        config['profiles'] = [
+            dict(primary_mhz=freq, width_mhz=20, center_mhz=freq, controller_primary=True)
+            if 5000 < profile['primary_mhz'] < 5925 else profile
+            for profile in config['profiles']
+        ]
+    return config
 
 
 def enabled():
@@ -61,7 +81,8 @@ def publish(report):
         os.close(fd)
 
 
-def collect(scheduled_epoch=None):
+def collect(scheduled_epoch=None, config=None):
+    config = CONFIG if config is None else config
     directories()
     if len(list(PENDING.glob('*.json'))) >= 2000:
         raise RuntimeError('Monitor report queue full; capture paused, unsent reports retained')
@@ -69,13 +90,13 @@ def collect(scheduled_epoch=None):
     report = {'schema': SCHEMA, 'report_id': uuid.uuid4().hex,
               'scheduled_epoch': scheduled_epoch or started, 'started_epoch': started,
               'capture_interval_sec': 60, 'status': 'failed', 'restore_ok': None,
-              'requested_profiles': copy.deepcopy(CONFIG['profiles']),
+              'requested_profiles': copy.deepcopy(config['profiles']),
               'measurements': {'schema': 'ax210-monitor-survey-1', 'normalization_applied': False,
                                'entries': [], 'counts': {}, 'errors': []}}
     session = None
     interrupted = False
     try:
-        result = run_survey(CONFIG, details=True, make_archive=False)
+        result = run_survey(config, details=True, make_archive=False)
         manifest = result['report']
         session = result['session']
         report.update(status=manifest['status'], restore_ok=manifest['restore_ok'],
@@ -119,9 +140,10 @@ def main(mode):
         except BlockingIOError:
             print('SCAN_DEFERRED: scanner-poller already running', flush=True)
             return 75
+        config = scan_config(mode)
         target = time.monotonic()
         while True:
-            report = collect(time.time())
+            report = collect(time.time(), config)
             if mode == 'once':
                 return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
             if report['restore_ok'] is False:
