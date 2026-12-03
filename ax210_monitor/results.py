@@ -32,6 +32,56 @@ def records(stream):
         yield sec + frac / scale, packet, n < original
 
 
+def information_elements(data):
+    offset = 0
+    while offset < len(data):
+        if offset + 2 > len(data):
+            raise ValueError('Incomplete information-element header')
+        tag, size = data[offset:offset + 2]
+        offset += 2
+        if offset + size > len(data):
+            raise ValueError('Incomplete information element')
+        yield tag, data[offset:offset + size]
+        offset += size
+
+
+def advertised_profiles(elements, transmitter):
+    """Decode complete nontransmitted profiles carried in this frame."""
+    address = int(transmitter.replace(':', ''), 16)
+    profiles, conflicts = {}, set()
+    for element in elements:
+        if not element or not 1 <= element[0] <= 8:
+            continue
+        mask = (1 << element[0]) - 1
+        try:
+            subelements = list(information_elements(element[1:]))
+        except ValueError:
+            continue
+        for tag, profile in subelements:
+            if tag != 0:
+                continue
+            try:
+                fields = list(information_elements(profile))
+            except ValueError:
+                continue
+            indices = [value for key, value in fields if key == 85]
+            ssids = [value for key, value in fields if key == 0]
+            if (len(indices) != 1 or len(indices[0]) not in (1, 3)
+                    or not 1 <= indices[0][0] <= mask
+                    or len(ssids) != 1 or len(ssids[0]) > 32):
+                continue
+            index = indices[0][0]
+            bssid = ((address & ~mask) | ((address + index) & mask)).to_bytes(6, 'big').hex(':')
+            ssid = ssids[0]
+            identity = {'bssid': bssid, 'ssid_hex': ssid.hex(),
+                        'ssid': ssid.decode('utf-8', errors='backslashreplace'),
+                        'mbssid_index': index, 'mbssid_max_indicator': element[0]}
+            if bssid in profiles and profiles[bssid] != identity:
+                conflicts.add(bssid)
+            profiles[bssid] = identity
+    return [profile for bssid, profile in profiles.items() if bssid not in conflicts]
+
+
 def management_metadata(packet, row):
     mac = packet[row['radiotap_bytes']:]
     if row['fcs_included']:
@@ -42,16 +92,9 @@ def management_metadata(packet, row):
         raise ValueError('Unsupported management address mapping')
     row['beacon_timestamp_us'], row['beacon_interval_tu'], row['capability'] = struct.unpack_from('<QHH', mac, 24)
     ies = collections.defaultdict(list)
-    offset = 36
-    while offset < len(mac):
-        if offset + 2 > len(mac):
-            raise ValueError('Incomplete information-element header')
-        tag, size = mac[offset:offset + 2]
-        offset += 2
-        if offset + size > len(mac):
-            raise ValueError('Incomplete information element')
-        ies[tag].append(mac[offset:offset + size])
-        offset += size
+    for tag, value in information_elements(mac[36:]):
+        ies[tag].append(value)
+    row['advertised_profiles'] = advertised_profiles(ies.get(71, []), row['transmitter'])
     ssids = ies.get(0, [])
     if len(ssids) != 1 or len(ssids[0]) > 32:
         raise ValueError('Missing or ambiguous SSID element')
@@ -102,12 +145,12 @@ def signal_stats(values):
 
 
 COLUMNS = ('file', 'record', 'timestamp_epoch', 'profile_primary_mhz', 'profile_width_mhz',
-           'bssid', 'transmitter', 'ssid', 'ssid_hex', 'subtype', 'sequence_number',
+           'bssid', 'transmitter', 'mbssid_index', 'mbssid_max_indicator', 'ssid', 'ssid_hex', 'subtype', 'sequence_number',
            'beacon_timestamp_us', 'beacon_interval_tu', 'reported_frequency_mhz',
            'advertised_channel', 'phy', 'legacy_rate_mbps', 'mcs', 'nss', 'bandwidth_mhz',
            'rssi_dbm', 'chain0_dbm', 'chain1_dbm', 'signal_observations',
            'fcs_included', 'fcs_crc_matches', 'bad_fcs_flag', 'retry', 'operation_ies', 'exclusion')
-GROUP_FIELDS = ('bssid', 'ssid_hex', 'reported_frequency_mhz', 'subtype', 'phy',
+GROUP_FIELDS = ('bssid', 'transmitter', 'mbssid_index', 'mbssid_max_indicator', 'ssid_hex', 'reported_frequency_mhz', 'subtype', 'phy',
                 'legacy_rate_mbps', 'mcs', 'nss', 'bandwidth_mhz',
                 'profile_primary_mhz', 'profile_width_mhz')
 
@@ -147,13 +190,19 @@ def analyze(folder, manifest):
                                 reason = 'unverified_tuning'
                             row.update(file=name, record=index, timestamp_epoch=epoch, exclusion=reason)
                             counts[reason or 'accepted_frames'] += 1
+                            observations = [row]
                             if not reason:
-                                groups[tuple(row.get(k) for k in GROUP_FIELDS)].append(row)
-                            csv_row = {**row}
-                            for key in ('signal_observations', 'operation_ies'):
-                                if key in csv_row:
-                                    csv_row[key] = json.dumps(csv_row[key], separators=(',', ':'))
-                            writer.writerow(csv_row)
+                                profiles = row.get('advertised_profiles', [])
+                                counts['accepted_mbssid_profiles'] += len(profiles)
+                                observations.extend({**row, **profile} for profile in profiles)
+                            for observation in observations:
+                                if not reason:
+                                    groups[tuple(observation.get(k) for k in GROUP_FIELDS)].append(observation)
+                                csv_row = {**observation}
+                                for key in ('signal_observations', 'operation_ies'):
+                                    if key in csv_row:
+                                        csv_row[key] = json.dumps(csv_row[key], separators=(',', ':'))
+                                writer.writerow(csv_row)
                 except ValueError as exc:
                     errors.append({'file': name, 'error': str(exc)})
     entries = []
