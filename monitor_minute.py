@@ -23,7 +23,7 @@ CONFIG = {
     'iface': '', 'root': CAPTURES,
     'profiles': [
         {'primary_mhz': 2412, 'width_mhz': 20, 'center_mhz': 2412},
-        {'primary_mhz': 5180, 'width_mhz': 80, 'center_mhz': 5210},
+        {'primary_mhz': 5200, 'width_mhz': 80, 'center_mhz': 5210},
         {'primary_mhz': 6115, 'width_mhz': 160, 'center_mhz': 6185},
     ],
     'dwell_seconds': 3, 'monitor_seconds': 20, 'session_mb': 32, 'min_free_mb': 512,
