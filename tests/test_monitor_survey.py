@@ -9,7 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -192,9 +192,12 @@ class LifecycleTests(unittest.TestCase):
             (path / 'address').write_text('02:00:00:00:00:01')
         (self.root / 'nms_base.txt').write_text('http://192.168.11.51:8000')
         self.patches = [patch.object(survey, 'NET', net), patch.object(capture, 'NET', net), patch.object(survey, 'BASE', self.root),
-                        patch.object(ax210_radio, 'LOCK_DIR', self.root / 'locks')]
+                        patch.object(ax210_radio, 'LOCK_DIR', self.root / 'locks'),
+                        patch.object(survey, 'control_selection', return_value={'interface': 'native'}),
+                        patch.object(survey, 'control_request', return_value=MagicMock())]
         for p in self.patches:
             p.start()
+        survey.control_request.return_value.__enter__.return_value.status_code = 200
         self.cfg = {'iface': 'ax', 'root': self.root / 'results', 'profiles': [PROFILE],
                     'dwell_seconds': 1, 'monitor_seconds': 5, 'session_mb': 16, 'min_free_mb': 512}
         self.c = FakeCollector(self.cfg)
@@ -211,8 +214,8 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(survey.control_preflight(self.c)['iface'], 'native')
 
     def test_control_route_on_ax210_is_refused(self):
-        self.c.native_route = 'ax'
-        with self.assertRaisesRegex(RuntimeError, 'does not route'):
+        survey.control_selection.return_value = {'interface': 'ax'}
+        with self.assertRaisesRegex(RuntimeError, 'not configured to use native'):
             survey.control_preflight(self.c)
         self.assertTrue(self.c.connected)
 

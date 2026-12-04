@@ -28,6 +28,7 @@ CONFIG = {
         {'primary_mhz': 6115, 'width_mhz': 160, 'center_mhz': 6185},
     ],
     'dwell_seconds': 3, 'monitor_seconds': 20, 'session_mb': 32, 'min_free_mb': 512,
+    'require_connection': True,
 }
 SCHEMA = 'ax210-minute-report-1'
 
@@ -122,7 +123,8 @@ def collect(scheduled_epoch=None, config=None):
     print(json.dumps({'report_id': report['report_id'], 'status': report['status'],
                       'restore_ok': report['restore_ok'],
                       'entries': len(report['measurements']['entries'])}), flush=True)
-    if interrupted or report['status'] == 'interrupted':
+    if (interrupted or report['status'] == 'interrupted'
+            or report.get('capture_manifest', {}).get('error', '').startswith('KeyboardInterrupt:')):
         raise KeyboardInterrupt()
     return report
 
@@ -147,7 +149,7 @@ def main(mode):
             if mode == 'once':
                 return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
             if report['restore_ok'] is False:
-                raise RuntimeError('AX210 restoration failed; periodic monitor capture stopped')
+                print('AX210_RECOVERY pending; next slot retries restoration without capture', flush=True)
             target += 60
             # No catch-up burst when restoration or processing overran a slot.
             while target <= time.monotonic():

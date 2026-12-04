@@ -57,12 +57,14 @@ class MinuteTests(unittest.TestCase):
         self.assertEqual(upload.upload_pending('http://nms', 'echo', request, log), 1)
         self.assertFalse(list(minute.PENDING.glob('*.json')))
 
-    def test_restore_failure_stops_loop_before_another_capture(self):
+    def test_restore_failure_waits_for_next_slot_and_stop_interrupts_wait(self):
         with patch.object(minute, 'collect', return_value={'status': 'restore_failed', 'restore_ok': False}) as capture, \
-             patch.object(minute.os, 'geteuid', return_value=0):
-            with self.assertRaisesRegex(RuntimeError, 'restoration failed'):
+             patch.object(minute.os, 'geteuid', return_value=0), \
+             patch.object(minute.time, 'sleep', side_effect=KeyboardInterrupt) as sleep:
+            with self.assertRaises(KeyboardInterrupt):
                 minute.main('loop')
         capture.assert_called_once()
+        self.assertGreater(sleep.call_args.args[0], 50)
 
     def test_cancelled_survey_is_saved_before_interruption_propagates(self):
         self.result['report'].update(status='interrupted', restore_ok=True)
@@ -73,13 +75,13 @@ class MinuteTests(unittest.TestCase):
         self.assertEqual(saved['status'], 'interrupted')
         self.assertTrue(saved['restore_ok'])
 
-    def test_cancelled_survey_with_restore_failure_is_not_a_clean_interrupt(self):
-        # run_survey gives restoration failure precedence over cancellation.
+    def test_cancelled_survey_with_restore_failure_still_honors_stop(self):
+        # Keep the failure report/intent, but never restart a cancelled runner.
         self.result['report'].update(status='restore_failed', restore_ok=False)
         self.result['report']['error'] = 'KeyboardInterrupt: '
         with patch.object(minute, 'run_survey', return_value=self.result), \
              patch.object(minute.os, 'geteuid', return_value=0):
-            with self.assertRaisesRegex(RuntimeError, 'restoration failed'):
+            with self.assertRaises(KeyboardInterrupt):
                 minute.main('loop')
         saved = json.loads(next(minute.PENDING.glob('*.json')).read_text())
         self.assertEqual(saved['status'], 'restore_failed')

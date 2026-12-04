@@ -15,7 +15,7 @@ import zipfile
 from ax210_radio import RadioLease
 from control_http import request as control_request
 from tools.scanner_control_wifi import control_selection
-from .capture import Collector, enabled_frequencies, run, utc
+from .capture import Collector, enabled_frequencies, run, utc, save_json
 from .results import analyze
 
 BASE = Path(__file__).resolve().parents[1]
@@ -115,6 +115,71 @@ def control_preflight(collector):
 
 
 class SurveyCollector(Collector):
+    @property
+    def recovery_path(self):
+        # Shared by manual and periodic surveys, outside raw-capture retention.
+        return BASE / '.cache' / 'ax210-scan-recovery.json'
+
+    def save(self, report):
+        if getattr(self, 'recovery_intent', None) is not None:
+            self.recovery_intent['monitor_interface'] = report.get('monitor_interface')
+            self.write_recovery()
+        super().save(report)
+
+    def write_recovery(self):
+        self.recovery_path.parent.mkdir(parents=True, exist_ok=True)
+        save_json(self.recovery_path, self.recovery_intent)
+        self.recovery_path.chmod(0o600)
+        fd = os.open(self.recovery_path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def recover_pending(self, report):
+        if not self.recovery_path.exists():
+            return False
+        # Fail closed on malformed/stale intent; never replace it with a new
+        # disconnected baseline. This is called under the exclusive radio lease.
+        intent = json.loads(self.recovery_path.read_text(encoding='utf-8'))
+        if (intent.get('schema') != 1 or intent.get('iface') != self.iface
+                or intent.get('phy') != self.phy):
+            raise RuntimeError('Pending AX210 restoration does not match this adapter')
+        self.recovery_intent = intent
+        report['connection_before'] = intent['original']
+        report['monitor_interface'] = intent.get('monitor_interface')
+        report['recovery_only'] = True
+        self.restore_connection(report, intent['original'])
+        report['status'] = 'recovery_complete' if report['restore_ok'] else 'restore_failed'
+        return True
+
+    def preserve_recovery_diagnostics(self, report):
+        intent = self.recovery_intent
+        if intent.get('diagnostics_saved'):
+            return
+        try:
+            root = BASE / 'monitor_reports' / 'recovery'
+            root.mkdir(parents=True, exist_ok=True)
+            root.chmod(0o700)
+            folder = Path(tempfile.mkdtemp(prefix='incident_', dir=root))
+            # Read existing normal-level logs. Never request/show NM secrets or
+            # turn on verbose supplicant key logging.
+            journal = run(['journalctl', '--since', '5 minutes ago', '-n', '500',
+                           '--no-pager', '-o', 'short-iso',
+                           '-u', 'NetworkManager.service', '-u', 'wpa_supplicant.service',
+                           '-u', 'scanner-poller.service'], timeout=5)
+            kernel = run(['journalctl', '-k', '--since', '5 minutes ago', '-n', '200',
+                          '--no-pager', '-o', 'short-iso'], timeout=5)
+            save_json(folder / 'diagnostics.json', {'journal': journal, 'kernel': kernel})
+            save_json(folder / 'restoration.json', report)
+            intent['diagnostics_saved'] = str(folder)
+            for old in sorted(root.glob('incident_*'), key=lambda p: p.stat().st_mtime,
+                              reverse=True)[10:]:
+                if old.is_dir():
+                    shutil.rmtree(old)
+        except Exception as exc:
+            report['recovery_diagnostics_error'] = str(exc)
+
     def command(self, args, **kwargs):
         result = run(args, **kwargs)
         try:
@@ -133,6 +198,10 @@ class SurveyCollector(Collector):
         try:
             # Persist restoration information before the first mutating command.
             report['phase'] = 'disconnecting_ax210'
+            if self.recovery_path.exists():
+                raise RuntimeError('Pending AX210 restoration must complete before capture')
+            self.recovery_intent = {'schema': 1, 'iface': self.iface, 'phy': self.phy,
+                                    'original': original, 'started_utc': utc(), 'attempts': 0}
             self.save(report)
             touched = True
             if original['nm_managed']:
@@ -158,11 +227,15 @@ class SurveyCollector(Collector):
 
     def restore_connection(self, report, original):
         report['phase'] = 'restoring_ax210'
+        report['restore_ok'] = False
         results = []
         # The engine normally removes its monitor in finally. Retry deletion if
         # it still exists; never remove another interface or reload a driver.
         mon = report.get('monitor_interface')
         if mon and (NET / mon).exists():
+            if (not mon.startswith('axcap') or
+                    (NET / mon / 'phy80211').resolve().name != self.phy):
+                raise RuntimeError('Refusing to remove a monitor on another adapter')
             results.append(self.command(['iw', 'dev', mon, 'del']))
         results.append(self.command(['ip', 'link', 'set', 'dev', self.iface,
                                      'up' if original['up'] else 'down']))
@@ -186,6 +259,16 @@ class SurveyCollector(Collector):
                                          (after['connection_uuid'] == original['connection_uuid'] and bool(after['addresses']))))
         except Exception as exc:
             report['restore_error'] = str(exc)
+        intent = getattr(self, 'recovery_intent', None)
+        if intent is not None:
+            intent['attempts'] += 1
+            report['recovery_attempt'] = intent['attempts']
+            if report['restore_ok']:
+                self.recovery_path.unlink(missing_ok=True)
+                self.recovery_intent = None
+            else:
+                self.preserve_recovery_diagnostics(report)
+            print(f"AX210_RECOVERY attempt={intent['attempts']} restored={report['restore_ok']}", flush=True)
         self.save(report)
 
 
@@ -208,8 +291,6 @@ def run_survey(cfg, *, details=False, make_archive=True):
         if not shutil.which(tool):
             raise RuntimeError(f'Required tool missing: {tool}')
     cfg['root'].mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(cfg['root']).free < cfg['min_free_mb'] * 1024**2:
-        raise RuntimeError('Insufficient free disk space')
     report = None
     with RadioLease('scan') as lease:
         collector = SurveyCollector({**cfg, 'pass_fds': lease.pass_fds})
@@ -223,6 +304,18 @@ def run_survey(cfg, *, details=False, make_archive=True):
                   'normalization_applied': False, 'config': {k: str(v) if isinstance(v, Path) else v for k, v in cfg.items()}}
         start_epoch, start_mono = time.time(), time.monotonic()
         try:
+            if collector.recover_pending(report):
+                # One bounded activation per survey slot. No capture during a
+                # recovery-only slot, even when this attempt succeeds.
+                collector.save(report)
+                if details:
+                    return {'report': report, 'session': str(collector.session),
+                            'measurements': {'schema': 'ax210-monitor-survey-1',
+                                             'normalization_applied': False,
+                                             'entries': [], 'counts': {}, 'errors': []}}
+                return False
+            if shutil.disk_usage(cfg['root']).free < cfg['min_free_mb'] * 1024**2:
+                raise RuntimeError('Insufficient free disk space')
             report['control_before'] = control_preflight(collector)
             report['ax210_mac'] = (NET / collector.iface / 'address').read_text().strip()
             try:
@@ -230,6 +323,9 @@ def run_survey(cfg, *, details=False, make_archive=True):
             except OSError:
                 report['robot_name'] = None
             report['connection_before'] = nm_snapshot(collector)
+            if cfg.get('require_connection') and (not report['connection_before']['connected']
+                    or not report['connection_before']['addresses']):
+                raise RuntimeError('AX210 must be associated with IPv4 before periodic capture')
             collector.ensure_dedicated()
             phy = collector.checked(['iw', 'phy', collector.phy, 'info'])
             (collector.session / 'phy_before.txt').write_text(phy)
