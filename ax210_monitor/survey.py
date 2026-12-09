@@ -142,9 +142,20 @@ class SurveyCollector(Collector):
         # Fail closed on malformed/stale intent; never replace it with a new
         # disconnected baseline. This is called under the exclusive radio lease.
         intent = json.loads(self.recovery_path.read_text(encoding='utf-8'))
-        if (intent.get('schema') != 1 or intent.get('iface') != self.iface
-                or intent.get('phy') != self.phy):
+        original = intent.get('original') if isinstance(intent, dict) else None
+        if (not isinstance(original, dict) or intent.get('schema') != 1
+                or intent.get('iface') != self.iface):
             raise RuntimeError('Pending AX210 restoration does not match this adapter')
+        # PHY numbers can change between boots. Schema 1 already saved the
+        # interface MAC in its iw snapshot, so older records can be verified too.
+        info = original.get('info')
+        saved_mac = re.search(r'^\s*addr[ \t]+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})[ \t]*$',
+                              info, re.I | re.M) if isinstance(info, str) else None
+        live_mac = (NET / self.iface / 'address').read_text().strip().lower()
+        if not saved_mac or saved_mac[1].lower() != live_mac:
+            raise RuntimeError('Pending AX210 restoration does not match this adapter MAC')
+        # restore_connection checks any leftover monitor against the live PHY.
+        intent['phy'] = self.phy
         self.recovery_intent = intent
         report['connection_before'] = intent['original']
         report['monitor_interface'] = intent.get('monitor_interface')
