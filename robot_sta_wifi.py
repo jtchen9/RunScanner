@@ -111,7 +111,7 @@ def execute(action, raw):
                     if current['bssid']:
                         nm('device', 'disconnect', iface)
                     nm('device', 'set', iface, 'managed', 'yes', 'autoconnect', 'no')
-                    nm('connection', 'up', 'uuid', profile, 'ifname', iface, 'ap', bssid)
+                    nm('connection', 'up', 'uuid', profile, 'ifname', iface)
             else:
                 save_state(desired)
                 nm('device', 'set', iface, 'autoconnect', 'no')
