@@ -114,7 +114,19 @@ def execute(action, raw):
                     nm('connection', 'up', 'uuid', profile, 'ifname', iface, 'ap', bssid)
             else:
                 save_state(desired)
-                nm('device', 'set', iface, 'autoconnect', 'no', 'managed', 'no')
+                nm('device', 'set', iface, 'autoconnect', 'no')
+                active = run(['nmcli', '-g', 'GENERAL.CON-UUID', 'device', 'show', iface])
+                if UUID.fullmatch(active):
+                    nm('device', 'disconnect', iface)
+                nm('device', 'set', iface, 'managed', 'no')
+                observed = link(iface)
+                result['observed'] = observed
+                state = run(['nmcli', '-g', 'GENERAL.STATE', 'device', 'show', iface])
+                if state.split(maxsplit=1)[:1] != ['10'] or observed['bssid']:
+                    raise RuntimeError('AX210 must be unmanaged and disconnected before IPv4 cleanup')
+                if observed['ipv4']:
+                    run(['/usr/bin/sudo', '-n', '/usr/sbin/ip', '-4', 'address', 'flush',
+                         'dev', iface, 'scope', 'global'], pass_fds=lease.pass_fds)
             observed = link(iface)
             result['observed'] = observed
             result['ipv4_ready'] = bool(observed['ipv4'])
