@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import zipfile
 
 from ax210_radio import RadioLease
+from robot_sta_wifi import desired_state
 from control_http import request as control_request
 from tools.scanner_control_wifi import control_selection
 from .capture import Collector, enabled_frequencies, run, utc, save_json
@@ -334,7 +335,14 @@ def run_survey(cfg, *, details=False, make_archive=True):
             except OSError:
                 report['robot_name'] = None
             report['connection_before'] = nm_snapshot(collector)
-            if cfg.get('require_connection') and (not report['connection_before']['connected']
+            sta_mode = desired_state().get('mode')
+            if sta_mode == 'associated':
+                raise RuntimeError('AX210 reserved for scripted association; disassociate before scanning')
+            if sta_mode == 'unassociated':
+                before = report['connection_before']
+                if before['nm_managed'] or before['connected'] or before['addresses']:
+                    raise RuntimeError('AX210 must be unmanaged and unassociated for RSSI capture')
+            elif cfg.get('require_connection') and (not report['connection_before']['connected']
                     or not report['connection_before']['addresses']):
                 raise RuntimeError('AX210 must be associated with IPv4 before periodic capture')
             collector.ensure_dedicated()

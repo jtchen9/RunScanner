@@ -39,9 +39,17 @@ def dispatch(
     category = (cmd_fields.get("category") or "").strip()
     action = (cmd_fields.get("action") or "").strip()
 
-    if category == "system":
-        if action != "system.shutdown":
-            return "error", f"unknown system action: {action}"
+    if category == "system" and action == "system.shutdown":
+        category, action = "sta", "sta.shutdown"
+
+    if category == "sta" and action in ("sta.ap.associate", "sta.ap.disassociate"):
+        from robot_sta_wifi import execute
+        return execute(action, cmd_fields.get("args_json"))
+
+    if category == "sta":
+        if action not in ("sta.shutdown", "sta.reboot"):
+            return "error", f"unknown sta action: {action}"
+        operation = "reboot" if action == "sta.reboot" else "poweroff"
         import json
         import subprocess
         raw = cmd_fields.get("args_json")
@@ -50,29 +58,29 @@ def dispatch(
             try:
                 supplied = json.loads(raw) if isinstance(raw, str) else raw
             except (TypeError, ValueError):
-                return "error", "system.shutdown requires a JSON object"
+                return "error", f"{action} requires a JSON object"
         # _experiment is NMS bookkeeping, not a public command argument.
         if not isinstance(supplied, dict) or supplied.keys() - {"time_to_wait", "_experiment"}:
-            return "error", "system.shutdown accepts only optional time_to_wait"
+            return "error", f"{action} accepts only optional time_to_wait"
         if "_experiment" in supplied and not isinstance(supplied["_experiment"], dict):
-            return "error", "system.shutdown _experiment metadata must be an object"
+            return "error", f"{action} _experiment metadata must be an object"
         time_to_wait = supplied.get("time_to_wait", 60)
         if type(time_to_wait) is not int or time_to_wait <= 0:
-            return "error", "system.shutdown time_to_wait must be a positive integer in seconds"
+            return "error", f"{action} time_to_wait must be a positive integer in seconds"
         try:
             # systemd owns the countdown. Wait only for scheduling to finish,
-            # never for poweroff; scanner-agent must keep polling afterwards.
+            # never for the power transition; scanner-agent must keep polling afterwards.
             # --when supports seconds (systemd >= 254), unlike shutdown +m.
             result = subprocess.run(
-                ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "poweroff",
+                ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", operation,
                  f"--when=+{time_to_wait}s"],
                 capture_output=True, text=True, timeout=10,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
-            return "error", f"shutdown scheduling failed: {exc}"
+            return "error", f"{operation} scheduling failed: {exc}"
         if result.returncode:
-            return "error", result.stderr.strip() or "shutdown scheduling failed"
-        return "ok", f"poweroff scheduled in {time_to_wait} seconds"
+            return "error", result.stderr.strip() or f"{operation} scheduling failed"
+        return "ok", f"{operation} scheduled in {time_to_wait} seconds"
 
     args = parse_args_json(cmd_fields.get("args_json") or "")
 

@@ -159,6 +159,14 @@ def build_status_report() -> Dict[str, Any]:
             wifi_interfaces[role] = {"iface": "", "iface_mac": "", "connected": False,
                                      "driver": driver, "error": selection["error"]}
     # Preserve the existing single-interface field for older consumers.
+    from robot_sta_wifi import desired_state, ipv4_addresses
+    payload = wifi_interfaces['payload']
+    if payload.get('iface'):
+        try:
+            payload['desired'] = desired_state()
+            payload['ipv4'] = ipv4_addresses(payload['iface'])
+        except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            payload['sta_status_error'] = str(exc)
     wifi_status = next((dict(wifi_interfaces[role]) for role in ("payload", "control")
                         if wifi_interfaces[role].get("connected") is True), None)
     if wifi_status is None:
