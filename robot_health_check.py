@@ -98,3 +98,31 @@ def check_static(args):
             return finish(ok, "" if ok else str(report.get("failure") or "static check failed or expired"))
     except Exception as exc:
         return finish(False, str(exc)[-300:])
+
+
+def check_ax210_profiles(args):
+    """Confirm the experiment's saved Wi-Fi profiles without changing the radio."""
+    import math
+    from robot_sta_wifi import ax210_interface, require_ax210_profile
+
+    result = {"schema": "ax210_profile_health_v1", "request_id": args.get("request_id", "")}
+    profile = None
+    try:
+        expires = float(args.get("expires_ts", 0))
+        profiles = args.get("profile_uuids")
+        if not isinstance(profiles, list) or not profiles:
+            raise ValueError("profile_uuids must be a nonempty list")
+        if not math.isfinite(expires) or time.time() >= expires:
+            raise ValueError("request expired")
+        iface, _ = ax210_interface()
+        for profile in profiles:
+            if time.time() >= expires:
+                raise ValueError("request expired")
+            require_ax210_profile(profile, iface)
+        if time.time() >= expires:
+            raise ValueError("request expired")
+        result.update(status="PASS", interface=iface, profile_uuids=profiles)
+        return "ok", json.dumps(result)
+    except (ValueError, TypeError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        result.update(status="FAIL", reason=f"Profile {profile}: {exc}" if profile else str(exc))
+        return "error", json.dumps(result)

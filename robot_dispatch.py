@@ -99,6 +99,9 @@ def dispatch(
         if action == "health.check.static":
             from robot_health_check import check_static
             return check_static(args)
+        if action == "health.check.ax210_profiles":
+            from robot_health_check import check_ax210_profiles
+            return check_ax210_profiles(args)
         if action == "health.check.cameras":
             from robot_health_check import check_cameras
             return check_cameras(args)

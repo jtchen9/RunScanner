@@ -53,6 +53,28 @@ def save_state(state):
     os.replace(temporary, STATE)
 
 
+def ax210_interface():
+    control = control_selection()
+    iface = control_selection('iwlwifi')['interface']
+    if control['driver'] != 'brcmfmac' or not control['interface'] or not iface:
+        raise RuntimeError('expected unambiguous native control and AX210 payload interfaces')
+    if control['interface'] == iface:
+        raise RuntimeError('refusing to change the control interface')
+    return iface, control['interface']
+
+
+def require_ax210_profile(profile, iface):
+    if not isinstance(profile, str) or not UUID.fullmatch(profile):
+        raise ValueError('profile_uuid must identify a dedicated AX210 profile')
+    kind = run(['nmcli', '-g', 'connection.type', 'connection', 'show', 'uuid', profile])
+    if kind != '802-11-wireless':
+        raise ValueError('profile must be a Wi-Fi connection')
+    bound = run(['nmcli', '-g', 'connection.interface-name',
+                 'connection', 'show', 'uuid', profile])
+    if bound != iface:
+        raise ValueError(f'profile must be bound to the AX210 interface {iface}')
+
+
 def execute(action, raw):
     result = {}
     try:
@@ -76,17 +98,12 @@ def execute(action, raw):
             bssid = bssid.lower()
         desired = {'mode': 'associated' if associate else 'unassociated', 'bssid': bssid}
         result['requested'] = desired
-        control = control_selection()
-        iface = control_selection('iwlwifi')['interface']
-        if control['driver'] != 'brcmfmac' or not control['interface'] or not iface:
-            raise RuntimeError('expected unambiguous native control and AX210 payload interfaces')
-        if control['interface'] == iface:
-            raise RuntimeError('refusing to change the control interface')
+        iface, control_iface = ax210_interface()
         result['interface'] = iface
         with RadioLease('scan') as lease:
             if RECOVERY.exists():
                 raise RuntimeError('pending scan recovery must complete before changing AX210')
-            native = link(control['interface'])
+            native = link(control_iface)
             if not native['bssid'] or not native['ipv4']:
                 raise RuntimeError('native control Wi-Fi must be associated with IPv4')
 
@@ -95,10 +112,7 @@ def execute(action, raw):
                            timeout=18, pass_fds=lease.pass_fds)
 
             if associate:
-                bound = run(['nmcli', '-g', 'connection.interface-name',
-                             'connection', 'show', 'uuid', profile])
-                if bound != iface:
-                    raise ValueError('profile must be bound to the AX210 interface')
+                require_ax210_profile(profile, iface)
                 active = run(['nmcli', '-g', 'GENERAL.CON-UUID', 'device', 'show', iface])
                 current = link(iface)
                 # Set the exact BSSID before enabling managed mode or activating.
