@@ -32,13 +32,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.088947954866271
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.148352325157649
@@ -155,13 +155,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 5.698474356772477
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 5.7262717926591735
@@ -268,13 +268,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 5.894362564778841
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 5.975477645945522
@@ -398,13 +398,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 5.887760323098937
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 5.978341251146613
@@ -522,13 +522,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
@@ -587,13 +587,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
@@ -652,13 +652,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
@@ -717,13 +717,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
@@ -782,13 +782,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
@@ -847,13 +847,13 @@
       "drivetrain": {
         "bump_crossing": {
           "negative_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0
           },
           "positive_y": {
-            "distance_m": 2.0,
+            "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
             "seconds_per_meter": 6.0

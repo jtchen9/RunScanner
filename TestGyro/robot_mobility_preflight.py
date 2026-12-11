@@ -53,8 +53,8 @@ FORWARD_DISTANCE_HIGH_CM = 110.0
 FORWARD_HEADING_LIMIT_DEG = 5.0
 FORWARD_LATERAL_LIMIT_CM = 10.0
 
-BUMP_DISTANCE_LOW_CM = 185.0
-BUMP_DISTANCE_HIGH_CM = 215.0
+# Preserve the existing +/-15 cm acceptance margin around the loaded target.
+BUMP_DISTANCE_TOLERANCE_CM = 15.0
 
 
 class PreflightFailure(RuntimeError):
@@ -415,9 +415,10 @@ def _bump_direction_check(
     cleared = _yes_no(
         "Did all wheels clear the ramp without stall, fighting, or manual assistance?"
     )
-    passed = (
-        BUMP_DISTANCE_LOW_CM <= measured_cm <= BUMP_DISTANCE_HIGH_CM and cleared
-    )
+    target_cm = distance_m * 100.0
+    low_cm = target_cm - BUMP_DISTANCE_TOLERANCE_CM
+    high_cm = target_cm + BUMP_DISTANCE_TOLERANCE_CM
+    passed = low_cm <= measured_cm <= high_cm and cleared
     _require(
         report,
         f"bump {label}",
@@ -425,7 +426,7 @@ def _bump_direction_check(
         detail=detail,
         measured_distance_cm=measured_cm,
         cleared_without_assistance=cleared,
-        distance_limits_cm=[BUMP_DISTANCE_LOW_CM, BUMP_DISTANCE_HIGH_CM],
+        distance_limits_cm=[low_cm, high_cm],
     )
 
 

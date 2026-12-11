@@ -53,7 +53,7 @@ DEFAULT_HEADING_DEADBAND_DEG = 2.0
 DEFAULT_HEADING_MAX_CORRECTION = 2.0
 TURN_COUNT = 10
 TURN_SETTLE_SEC = 1.0
-BUMP_TARGET_DISTANCE_M = 2.0
+BUMP_TARGET_DISTANCE_M = 2.15
 
 
 class CalibrationRejected(RuntimeError):
@@ -513,7 +513,7 @@ def _bump_verification(
 ) -> None:
     label = "+Y inner-to-outer" if direction == "positive_y" else "-Y outer-to-inner"
     print(f"\nBump verification: {label}")
-    input(f"Place the robot for {label} and press Enter for the calibrated 2.0-m verification: ")
+    input(f"Place the robot for {label} and press Enter for the calibrated {BUMP_TARGET_DISTANCE_M:.2f}-m verification: ")
     ok, detail = motion._run_move(
         forward=True,
         distance_m=BUMP_TARGET_DISTANCE_M,
@@ -527,7 +527,7 @@ def _bump_verification(
         raise CalibrationRejected(
             f"{direction} bump verification stalled; calibration was rejected"
         )
-    verify_cm = _prompt_float("Measured verification distance (cm)", 200.0, 20.0, 400.0)
+    verify_cm = _prompt_float("Measured verification distance (cm)", BUMP_TARGET_DISTANCE_M * 100.0, 20.0, 400.0)
     heading_error_deg = _prompt_float(
         "Final heading error (degrees; CCW/left is positive)",
         0.0,
