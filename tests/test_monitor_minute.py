@@ -26,6 +26,21 @@ class MinuteTests(unittest.TestCase):
                                         'entries': [{'rssi_0': {'samples': 2, 'mean_power_dbm': -50},
                                                      'rssi_1': {'samples': 0, 'mean_power_dbm': None}}]}}
 
+    def test_scripted_primaries_are_loop_only(self):
+        from ax210_monitor.survey import validate
+        with patch.object(minute, 'STARTUP_PRIMARY_FILE', self.root/'plan') as plan:
+            plan.write_text('[2412, 5180, 5200, 6115]')
+            profiles = validate(minute.scan_config('loop'))['profiles']
+            self.assertEqual([p['primary_mhz'] for p in profiles], [2412, 5180, 5200, 6115])
+            self.assertEqual([p['primary_mhz'] for p in profiles if p.get('controller_primary')],
+                             [5180, 5200])
+            self.assertEqual(minute.scan_config('once'), minute.CONFIG)
+            plan.write_text('[5180, 5180]')
+            with self.assertRaises(ValueError):
+                minute.scan_config('loop')
+            plan.write_text('5180')
+            self.assertEqual(minute.scan_config('loop')['profiles'][1]['primary_mhz'], 5180)
+
     def test_report_is_durable_and_missing_branch_stays_missing(self):
         with patch.object(minute, 'run_survey', return_value=self.result) as run:
             report = minute.collect()

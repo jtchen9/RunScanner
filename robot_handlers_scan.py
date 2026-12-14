@@ -38,23 +38,23 @@ def _run_systemctl(args: List[str]) -> Tuple[bool, str, str]:
 
 
 def exec_scan_start(primary_mhz=None) -> Tuple[bool, str]:
-    from monitor_minute import STARTUP_PRIMARY_FILE, enabled, parse_startup_primary
+    from monitor_minute import STARTUP_PRIMARY_FILE, enabled, parse_startup_plan
     previous = STARTUP_PRIMARY_FILE.exists()
     if primary_mhz is not None:
         if not enabled():
             return False, "scheduled channel selection requires AX210 monitor mode"
         try:
-            value = parse_startup_primary(primary_mhz)
+            value = parse_startup_plan(primary_mhz)
             temporary = STARTUP_PRIMARY_FILE.with_suffix(".tmp")
             temporary.write_text(str(value), encoding="ascii")
             temporary.replace(STARTUP_PRIMARY_FILE)
         except (OSError, ValueError) as exc:
-            return False, f"cannot install startup 5 GHz primary: {exc}"
+            return False, f"cannot install startup scan plan: {exc}"
     elif previous:
         try:
             STARTUP_PRIMARY_FILE.unlink()
         except OSError as exc:
-            return False, f"cannot clear startup 5 GHz primary: {exc}"
+            return False, f"cannot clear startup scan plan: {exc}"
     verb = "restart" if primary_mhz is not None or previous else "start"
     ok, out, err = _run_systemctl([verb, SERVICE_SCANNER_POLLER])
     return (True, f"{verb}: scanner-poller.service") if ok else (False, f"{verb} failed: {err or out}")

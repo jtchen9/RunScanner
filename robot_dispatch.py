@@ -111,7 +111,9 @@ def dispatch(
     # scan
     # =====================
     if action == "scan.start":
-        ok, detail = exec_scan_start(cmd_fields.get("scan_5ghz_primary_mhz"))
+        if cmd_fields.get("scan_refresh_row") and not cmd_fields.get("scan_channels_mhz"):
+            return "error", "scan.channel.refresh failed: " + cmd_fields.get("scan_refresh_error", "missing plan")
+        ok, detail = exec_scan_start(cmd_fields.get("scan_channels_mhz", cmd_fields.get("scan_5ghz_primary_mhz")))
         return ("ok" if ok else "error"), detail
 
     if action == "scan.stop":

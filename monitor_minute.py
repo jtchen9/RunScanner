@@ -40,10 +40,30 @@ def parse_startup_primary(value):
     return freq
 
 
+def parse_startup_plan(value):
+    if not str(value).startswith('['):
+        return parse_startup_primary(value)
+    freqs = json.loads(value)
+    if (not isinstance(freqs, list) or not 1 <= len(freqs) <= 12
+            or any(type(f) is not int or not (f in range(2412, 2473, 5) or f == 2484
+                   or f in range(5005, 5925, 5) or f in range(5955, 7116, 20)) for f in freqs)
+            or len(set(freqs)) != len(freqs)):
+        raise ValueError('invalid survey frequencies')
+    return freqs
+
+
 def scan_config(mode):
     config = copy.deepcopy(CONFIG)
     if mode == 'loop' and STARTUP_PRIMARY_FILE.exists():
-        freq = parse_startup_primary(STARTUP_PRIMARY_FILE.read_text(encoding='ascii'))
+        freq = parse_startup_plan(STARTUP_PRIMARY_FILE.read_text(encoding='ascii'))
+        if isinstance(freq, list):
+            config['profiles'] = [
+                dict(primary_mhz=f, width_mhz=20, center_mhz=f,
+                     **({'controller_primary': True} if 5000 < f < 5925 else {}))
+                for f in freq
+            ]
+            config['monitor_seconds'] = max(config['monitor_seconds'], 5 + len(freq) * config['dwell_seconds'])
+            return config
         config['profiles'] = [
             dict(primary_mhz=freq, width_mhz=20, center_mhz=freq, controller_primary=True)
             if 5000 < profile['primary_mhz'] < 5925 else profile
