@@ -16,7 +16,7 @@ from ax210_monitor.survey import run_survey
 
 ROOT = Path(__file__).resolve().parent
 MODE_FILE = Path('/etc/scanner/scan-mode')
-STARTUP_PRIMARY_FILE = Path('/run/scanner-agent/scan-5ghz-primary')
+CHANNEL_FILE = Path('/run/scanner-agent/scan-channels.json')
 PENDING = ROOT / 'monitor_reports/pending'
 CAPTURES = ROOT / 'monitor_reports/captures'
 LATEST = ROOT / 'monitor_reports/latest.json'
@@ -33,42 +33,41 @@ CONFIG = {
 SCHEMA = 'ax210-minute-report-1'
 
 
-def parse_startup_primary(value):
-    freq = int(value)
-    if freq not in range(5005, 5925, 5):
-        raise ValueError('invalid startup 5 GHz frequency')
-    return freq
+def update_channels(ttls):
+    """Agent and poller share the same monotonic clock and volatile runtime directory."""
+    now = time.monotonic()
+    expires = {freq: now + ttl for freq, ttl in ttls.items()
+               if type(ttl) is int and 0 < ttl <= 30}
+    temporary = CHANNEL_FILE.with_suffix('.tmp')
+    temporary.write_text(json.dumps(expires), encoding='ascii')
+    temporary.replace(CHANNEL_FILE)
 
 
-def parse_startup_plan(value):
-    if not str(value).startswith('['):
-        return parse_startup_primary(value)
-    freqs = json.loads(value)
-    if (not isinstance(freqs, list) or not 1 <= len(freqs) <= 12
-            or any(type(f) is not int or not (f in range(2412, 2473, 5) or f == 2484
-                   or f in range(5005, 5925, 5) or f in range(5955, 7116, 20)) for f in freqs)
-            or len(set(freqs)) != len(freqs)):
-        raise ValueError('invalid survey frequencies')
-    return freqs
-
-
-def scan_config(mode):
+def scan_config():
     config = copy.deepcopy(CONFIG)
-    if mode == 'loop' and STARTUP_PRIMARY_FILE.exists():
-        freq = parse_startup_plan(STARTUP_PRIMARY_FILE.read_text(encoding='ascii'))
-        if isinstance(freq, list):
-            config['profiles'] = [
-                dict(primary_mhz=f, width_mhz=20, center_mhz=f,
-                     **({'controller_primary': True} if 5000 < f < 5925 else {}))
-                for f in freq
-            ]
-            config['monitor_seconds'] = max(config['monitor_seconds'], 5 + len(freq) * config['dwell_seconds'])
-            return config
-        config['profiles'] = [
-            dict(primary_mhz=freq, width_mhz=20, center_mhz=freq, controller_primary=True)
-            if 5000 < profile['primary_mhz'] < 5925 else profile
-            for profile in config['profiles']
-        ]
+    try:
+        expires = json.loads(CHANNEL_FILE.read_text(encoding='ascii'))
+        now = time.monotonic()
+        live = sorted({int(freq) for freq, until in expires.items()
+                       if type(until) in (int, float) and 0 < until - now <= 30})
+    except (OSError, ValueError, AttributeError):
+        return config
+    bands = ([f for f in live if f in range(2412, 2473, 5) or f == 2484],
+             [f for f in live if f in range(5005, 5925, 5)],
+             [f for f in live if f in range(5955, 7116, 20)])
+    profiles = []
+    for default, frequencies in zip(config['profiles'], bands):
+        if not frequencies:
+            profiles.append(default)
+        for f in frequencies:
+            profile = dict(primary_mhz=f, width_mhz=20, center_mhz=f)
+            if 5000 < f < 5925:
+                profile['controller_primary'] = True
+            profiles.append(profile)
+    if len(profiles) > 12:
+        return config
+    config['profiles'] = profiles
+    config['monitor_seconds'] = max(config['monitor_seconds'], 5 + len(profiles) * config['dwell_seconds'])
     return config
 
 
@@ -162,10 +161,9 @@ def main(mode):
         except BlockingIOError:
             print('SCAN_DEFERRED: scanner-poller already running', flush=True)
             return 75
-        config = scan_config(mode)
         target = time.monotonic()
         while True:
-            report = collect(time.time(), config)
+            report = collect(time.time(), scan_config())
             if mode == 'once':
                 return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
             if report['restore_ok'] is False:

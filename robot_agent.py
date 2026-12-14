@@ -110,6 +110,13 @@ def run_loop(heartbeat) -> None:
             time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
             continue
 
+        if "scan_channels_ttl_sec" in payload:
+            try:
+                from monitor_minute import update_channels
+                update_channels(payload["scan_channels_ttl_sec"])
+            except (ImportError, OSError, AttributeError, ValueError, TypeError) as exc:
+                log(f"Cannot update monitor frequencies: {exc}")
+
         sent_ids = {record["record_id"] for record in traffic_records}
         acknowledge_records([record_id for record_id in payload.get("traffic_ack_ids", [])
                              if record_id in sent_ids])

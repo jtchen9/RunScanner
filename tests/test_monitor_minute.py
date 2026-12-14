@@ -26,20 +26,21 @@ class MinuteTests(unittest.TestCase):
                                         'entries': [{'rssi_0': {'samples': 2, 'mean_power_dbm': -50},
                                                      'rssi_1': {'samples': 0, 'mean_power_dbm': None}}]}}
 
-    def test_scripted_primaries_are_loop_only(self):
+    def test_live_primaries_and_per_band_fallback(self):
         from ax210_monitor.survey import validate
-        with patch.object(minute, 'STARTUP_PRIMARY_FILE', self.root/'plan') as plan:
-            plan.write_text('[2412, 5180, 5200, 6115]')
-            profiles = validate(minute.scan_config('loop'))['profiles']
-            self.assertEqual([p['primary_mhz'] for p in profiles], [2412, 5180, 5200, 6115])
-            self.assertEqual([p['primary_mhz'] for p in profiles if p.get('controller_primary')],
-                             [5180, 5200])
-            self.assertEqual(minute.scan_config('once'), minute.CONFIG)
-            plan.write_text('[5180, 5180]')
-            with self.assertRaises(ValueError):
-                minute.scan_config('loop')
-            plan.write_text('5180')
-            self.assertEqual(minute.scan_config('loop')['profiles'][1]['primary_mhz'], 5180)
+        with patch.object(minute, 'CHANNEL_FILE', self.root/'plan'), patch.object(minute.time, 'monotonic') as clock:
+            def plan():
+                return validate(minute.scan_config())['profiles']
+            clock.return_value = 10
+            minute.update_channels({'2412': 30, '5180': 10, '5200': 30, '6115': 30})
+            self.assertEqual([p['primary_mhz'] for p in plan()], [2412, 5180, 5200, 6115])
+            clock.return_value = 21
+            self.assertEqual([p['primary_mhz'] for p in plan()], [2412, 5200, 6115])
+            minute.update_channels({'5220': 30})
+            self.assertEqual([p['primary_mhz'] for p in plan()], [2412, 5220, 6115])
+            self.assertTrue(plan()[1]['controller_primary'])
+            clock.return_value = 52
+            self.assertEqual(plan(), minute.CONFIG['profiles'])
 
     def test_report_is_durable_and_missing_branch_stays_missing(self):
         with patch.object(minute, 'run_survey', return_value=self.result) as run:
