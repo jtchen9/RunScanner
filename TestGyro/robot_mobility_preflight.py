@@ -288,7 +288,7 @@ def _lifted_wheel_check(
         if calibration.uses_balanced_timed_v2
         else (motion.MOVE_CRUISE_SPEED, motion.MOVE_CRUISE_SPEED)
     )
-    print("\nLift Alpha so every wheel is clear of the floor.")
+    print(f"\nLift {report['scanner']} so every wheel is clear of the floor.")
     input("Hold it securely and press Enter for a one-second forward wheel test: ")
     ok, motor, detail = motion._motor_begin()
     if not ok:
