@@ -10,6 +10,25 @@ from control_http import shared_request as control_request
 from config import get_ax210_iface
 MOBILITY_CAPTURE_SCRIPT = "/opt/_RunScanner/robot_mobility_location_capture.py"
 
+
+def registration_location_required(nms_base: str, timeout: float) -> bool:
+    """Skip capture only when this NMS explicitly waives location.
+
+    Old NMS versions or a failed health request keep the existing capture path.
+    The NMS remains authoritative when accepting the subsequent registration.
+    """
+    try:
+        response = control_request("GET", f"{nms_base}/health", timeout=timeout)
+        if response.status_code == 200:
+            data = response.json()
+            if isinstance(data, dict) and data.get("status") == "ok":
+                policy = data.get("registration")
+                if isinstance(policy, dict) and policy.get("location_required") is False:
+                    return False
+    except Exception:
+        pass
+    return True
+
 def get_registration_mobility_report() -> Optional[Dict[str, Any]]:
     """
     Return robot mobility report for registration if this device supports it.
@@ -223,7 +242,9 @@ def perform_registration(
         }
 
     url = f"{nms_base}/registry/register"
-    mobility_report = get_registration_mobility_report()
+    mobility_report = None
+    if "ap" not in (capabilities or "").lower() and registration_location_required(nms_base, http_timeout_sec):
+        mobility_report = get_registration_mobility_report()
 
     body = {
         "mac": mac,
