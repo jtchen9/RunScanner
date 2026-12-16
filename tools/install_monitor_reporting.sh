@@ -47,6 +47,6 @@ KillMode=mixed
 UNIT
 printf 'monitor\n' > /etc/scanner/scan-mode
 /usr/bin/python3 -c 'from monitor_minute import directories; directories()'
-systemctl daemon-reload
+/usr/bin/bash tools/install_scan_shutdown.sh
 echo "Installed monitor reporting. Backup: $backup"
-echo 'No service started/restarted. Restart scanner-agent and scanner-uploader; use scan.once for the pilot, scan.start for periodic surveys.'
+echo 'No scanner worker started/restarted. Restart scanner-agent and scanner-uploader; use scan.once for the pilot, scan.start for periodic surveys.'

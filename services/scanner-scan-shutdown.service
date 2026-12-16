@@ -1,0 +1,16 @@
+[Unit]
+Description=Discard pending monitor reports on robot shutdown
+# Stop all producers (including agent-driven scan.once) and the uploader first.
+Before=scanner-agent.service scanner-poller.service scanner-uploader.service
+RequiresMountsFor=/opt/_RunScanner/monitor_reports
+RefuseManualStop=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=pi
+ExecStart=/usr/bin/true
+ExecStop=/bin/sh -ec 'if [ -d /opt/_RunScanner/monitor_reports/pending ]; then exec /usr/bin/find /opt/_RunScanner/monitor_reports/pending -maxdepth 1 -type f -name "*.json" -delete; fi'
+
+[Install]
+WantedBy=multi-user.target
