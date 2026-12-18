@@ -2,16 +2,22 @@
 import argparse
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, Tuple
+
+# Direct execution (including child processes) starts in TestApriltag.
+ROBOT_ROOT = Path(__file__).resolve().parents[1]
+if str(ROBOT_ROOT) not in sys.path:
+    sys.path.insert(0, str(ROBOT_ROOT))
 
 from config import get_apriltag_camera_profile
 
 AV_SERVICE = "scanner-avstream.service"
 
-SNAPSHOT_SCRIPT = "/opt/_RunScanner/robot_mobility_snapshot_capture.py"
-CALIB_APRILTAG_SCRIPT = "/opt/_RunScanner/robot_mobility_apriltag_calibration_pose.py"
+SNAPSHOT_SCRIPT = str(ROBOT_ROOT / "robot_mobility_snapshot_capture.py")
+CALIB_APRILTAG_SCRIPT = str(Path(__file__).resolve().with_name("robot_mobility_apriltag_calibration_pose.py"))
 
 SNAPSHOT_PATH = "/tmp/robot_mobility_snapshot.jpg"
 

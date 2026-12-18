@@ -9,6 +9,11 @@ import cv2
 import numpy as np
 from pupil_apriltags import Detector
 
+# Direct execution (including child processes) starts in TestApriltag.
+ROBOT_ROOT = Path(__file__).resolve().parents[1]
+if str(ROBOT_ROOT) not in sys.path:
+    sys.path.insert(0, str(ROBOT_ROOT))
+
 from config import (
     get_apriltag_camera_profile,
     apply_apriltag_calibration,

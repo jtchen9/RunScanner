@@ -120,3 +120,37 @@ check both connections and repeat static preflight.
 
 The [AprilTag measurement workbook](../TestApriltag/6-1Day1Plan.xlsm) is for
 camera distance and angle sweeps, not drivetrain calibration.
+
+## Optional attended diagnostics
+
+The production calibration and preflight commands above are unchanged.
+For individual movement checks use tools/motion_diagnostic.py instead of
+the former root robot_mobility_move_calibration.py, robot_mobility_turn_calibration.py
+and robot_mobility_tmt_calibration.py. These are direct motor commands without
+NMS path checks, AprilTag correction or a calibration save. Use an idle robot
+on a clear floor. Do not use this tool as a substitute for script validation.
+
+In VS Code set MODE and the values under __main__ on the Pi. The unmodified
+file requests no motion. For SSH, the following are independent examples;
+each immediately operates the robot:
+
+    python3 tools/motion_diagnostic.py --distance 0.30 -b
+    python3 tools/motion_diagnostic.py --angle 90 --csv --header
+    python3 tools/motion_diagnostic.py --pre 90 --distance 0.30 --post -90 -b
+
+Positive angles turn left. A negative standalone distance moves backward;
+for a three-stage test use positive distance and --direction backward.
+For forward ramp tests specify --move-profile bump_crossing_up or
+bump_crossing_down explicitly. The obsolete ambiguous bump_crossing name is
+not accepted. Reported motor distance is not a physical measurement.
+
+The AprilTag calibration utilities now live beside the measurement workbook.
+Their arguments are unchanged. Inspect them without starting capture:
+
+    python3 TestApriltag/robot_mobility_apriltag_calibration_capture.py --help
+    python3 TestApriltag/robot_mobility_apriltag_calibration_pose.py --help
+    python3 TestApriltag/robot_mobility_tag_survey.py --help
+
+The capture and survey utilities use the production snapshot script at the
+repository root and the calibration pose script in TestApriltag. Stop AV
+streaming before camera work. Production localization uses its own pose script.
