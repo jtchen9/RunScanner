@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import sys
+from tools import mechanical_workload as workload
 import time
 from collections import deque
 from dataclasses import replace
@@ -374,6 +375,8 @@ def _run_move(
     if not ok:
         return False, detail
 
+    drive_start = None
+    completed = False
     imu = None
     try:
         if calibration.uses_balanced_timed_v2:
@@ -423,9 +426,11 @@ def _run_move(
             left_base_speed: int,
             dt: float,
         ):
-            nonlocal yaw_deg, max_abs_yaw_deg
+            nonlocal yaw_deg, max_abs_yaw_deg, drive_start
 
             if not (forward and HEADING_HOLD_ENABLED and ok_i):
+                if drive_start is None:
+                    drive_start = time.monotonic()
                 m.motor_movement([m.M1], m.CCW, right_base_speed)
                 m.motor_movement([m.M2], m.CW,  left_base_speed)
                 return
@@ -449,12 +454,16 @@ def _run_move(
             right_speed = _clamp_speed(right_base_speed + corr)
             left_speed  = _clamp_speed(left_base_speed - corr)
 
+            if drive_start is None:
+                drive_start = time.monotonic()
             m.motor_movement([m.M1], m.CCW, right_speed)
             m.motor_movement([m.M2], m.CW,  left_speed)
 
         # -------------------------------------------------
         # Kick phase
         # -------------------------------------------------
+        if not forward:
+            drive_start = time.monotonic()
         if forward:
             t_prev = time.time()
             elapsed = 0.0
@@ -507,6 +516,7 @@ def _run_move(
             m.motor_movement([m.M2], m.CCW, left_cruise_speed)
             _sleep_checked(cruise_time)
 
+        completed = True
         direction = "forward" if forward else "backward"
         return True, (
             f"{direction}_done "
@@ -535,8 +545,23 @@ def _run_move(
     finally:
         # Calibration is interactive, so Ctrl+C or another Python-level exit
         # must not leave forward or backward motor drive active.
-        _stop_and_close(m, imu)
-    
+        try:
+            _stop_and_close(m, imu)
+        finally:
+            ended = time.monotonic()
+            if drive_start is not None:
+                elapsed_sec = max(0.0, ended - drive_start)
+                duration = kick_time_sec + cruise_time
+                fraction = 1.0 if completed else min(1.0, elapsed_sec / max(duration, 1e-6))
+                workload.record(
+                    forward_m=distance_m * fraction if forward else 0,
+                    backward_m=0 if forward else distance_m * fraction,
+                    move_count=1, move_motor_sec=elapsed_sec,
+                    move_failure_count=int(not completed or _MOTOR_STOP_FAILURE_LATCHED),
+                    bump_in2out_count=int(profile == MOVE_PROFILE_BUMP_CROSSING_UP),
+                    bump_out2in_count=int(profile == MOVE_PROFILE_BUMP_CROSSING_DOWN),
+                )
+
 
 def _run_turn_measured(
     left: bool,
@@ -562,6 +587,8 @@ def _run_turn_measured(
     if not ok_m:
         return _TurnExecution(False, detail_m, 0.0)
 
+    drive_start = None
+    completed = False
     imu = None
     yaw_deg = 0.0
     try:
@@ -639,6 +666,7 @@ def _run_turn_measured(
 
         # Legacy drivetrains retain their stronger fixed kick.  The balanced
         # timed drivetrain starts directly at its calibrated turn speed.
+        drive_start = time.monotonic()
         if turn_kick_time_sec > 0.0:
             if left:
                 m.motor_movement([m.M1], m.CCW, turn_kick_speed)
@@ -658,6 +686,7 @@ def _run_turn_measured(
 
                 elapsed_sec = t_now - turn_started_at
                 if target_reached():
+                    completed = True
                     direction = "turn_left" if left else "turn_right"
                     return _TurnExecution(
                         True,
@@ -735,6 +764,7 @@ def _run_turn_measured(
 
             time.sleep(TURN_DT)
 
+        completed = True
         direction = "turn_left" if left else "turn_right"
         return _TurnExecution(
             True,
@@ -752,7 +782,16 @@ def _run_turn_measured(
     finally:
         # Every exit path—including timeout, sensor exception, or normal
         # completion—must remove motor drive before returning to the agent.
-        _stop_and_close(m, imu)
+        try:
+            _stop_and_close(m, imu)
+        finally:
+            ended = time.monotonic()
+            if drive_start is not None:
+                # The primitive left flag is inverted relative to physical CCW.
+                workload.record(turn_count=1, turn_motor_sec=max(0.0, ended - drive_start),
+                                cw_deg=abs(yaw_deg) if left else 0,
+                                ccw_deg=0 if left else abs(yaw_deg),
+                                turn_failure_count=int(not completed or _MOTOR_STOP_FAILURE_LATCHED))
 
 
 def _run_turn(

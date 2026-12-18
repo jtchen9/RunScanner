@@ -18,6 +18,7 @@ from robot_agent_handlers import (
     mark_mobility_report_sent,
 )
 from robot_status_report import build_status_report
+from tools import mechanical_workload as workload
 from config import (
     BASE_DIR,
     get_nms_base,
@@ -91,6 +92,7 @@ def run_loop(heartbeat) -> None:
 
         mobility_report = get_mobility_report_payload()
         status_report = build_status_report()
+        status_report["mechanical_workload"] = workload.pending(scanner)
 
         from robot_handlers_traffic import pending_records, acknowledge_records, quarantine_records
         traffic_records = pending_records(limit=20)
@@ -110,6 +112,7 @@ def run_loop(heartbeat) -> None:
             time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
             continue
 
+        workload.acknowledge(payload.get("workload_ack"))
         if "scan_channels_ttl_sec" in payload:
             try:
                 from monitor_minute import update_channels

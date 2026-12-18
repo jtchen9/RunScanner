@@ -5,13 +5,18 @@ import time
 
 from control_http import request
 from robot_status_report import build_status_report
+from tools import mechanical_workload as workload
 
 
 def send_heartbeat(base, scanner):
+    status = build_status_report()
+    status["mechanical_workload"] = workload.pending(scanner)
     with request('POST', f'{base}/cmd/heartbeat/{scanner}',
-                 json={'status_report': build_status_report()}, timeout=(3, 3)) as response:
+                 json={'status_report': status}, timeout=(3, 3)) as response:
         response.raise_for_status()
-        if response.json().get('protocol') != 'native-control-v1':
+        payload = response.json()
+        workload.acknowledge(payload.get("workload_ack"))
+        if payload.get('protocol') != 'native-control-v1':
             raise RuntimeError('NMS heartbeat protocol missing; install NMS control patch first')
 
 

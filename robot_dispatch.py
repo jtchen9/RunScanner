@@ -179,23 +179,25 @@ def dispatch(
     # mobility
     # ===================
     if category == "mobility":
-        if action == "mobility.turn":
-            ok, detail = exec_mobility_turn(args)
-            return ("ok" if ok else "error"), detail
+        from tools.mechanical_workload import command
+        with command(scanner, cmd_fields):
+            if action == "mobility.turn":
+                ok, detail = exec_mobility_turn(args)
+                return ("ok" if ok else "error"), detail
 
-        if action == "mobility.turn_move_turn.forward":
-            ok, detail = exec_mobility_turn_move_turn_forward(args)
-            return ("ok" if ok else "error"), detail
+            if action == "mobility.turn_move_turn.forward":
+                ok, detail = exec_mobility_turn_move_turn_forward(args)
+                return ("ok" if ok else "error"), detail
 
-        if action == "mobility.turn_move_turn.backward":
-            ok, detail = exec_mobility_turn_move_turn_backward(args)
-            return ("ok" if ok else "error"), detail
+            if action == "mobility.turn_move_turn.backward":
+                ok, detail = exec_mobility_turn_move_turn_backward(args)
+                return ("ok" if ok else "error"), detail
 
-        if action == "mobility.report.location":
-            ok, detail = exec_mobility_report_location(args)
-            return ("ok" if ok else "error"), detail
+            if action == "mobility.report.location":
+                ok, detail = exec_mobility_report_location(args)
+                return ("ok" if ok else "error"), detail
 
-        return "error", f"unknown mobility action: {action}"
+            return "error", f"unknown mobility action: {action}"
 
 
     # ====================

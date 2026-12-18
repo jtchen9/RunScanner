@@ -359,6 +359,9 @@ def _execute_turn_move_turn(
             else:
                 err_code = "MOVE_EXEC_FAIL"
 
+            if err_code.startswith("COLLISION_"):
+                from tools.mechanical_workload import record
+                record(collision_count=1)
             _finish_state(
                 exec_status="error",
                 error_code=err_code,
