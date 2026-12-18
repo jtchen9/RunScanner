@@ -36,20 +36,29 @@ TOP_LEVEL_FILES=(
   robot_control_heartbeat.py
   robot_network_recovery.py
   robot_status_report.py
-  robot_agent_handlers.py
   robot_dispatch.py
-  robot_handlers_audio.py
   robot_handlers_av.py
+  robot_handlers_mobility.py
+  robot_handlers_traffic.py
+  robot_health_check.py
+  robot_sta_wifi.py
+  robot_mobility_motion.py
+  robot_mobility_calibration_registry.py
+  robot_mobility_vl53l1x.py
+  robot_mobility_location_capture.py
+  robot_mobility_snapshot_capture.py
+  robot_mobility_apriltag_snapshot_pose.py
+  ax210_radio.py
+  monitor_minute.py
   robot_handlers_scan.py
   robot_handlers_voice.py
   robot_uploader.py
-  scan_payload.py
   scan_wifi.sh
   uploader.py
-  windows.py
 )
 
 REQUIRED_DIRS=(
+  ax210_monitor
   tools
   autostart
   av
@@ -137,6 +146,10 @@ for f in "${OPTIONAL_FILES[@]}"; do
 done
 
 # ------------------------------------------------------------
+# Ship only production dependencies from TestGyro, never calibration results.
+mkdir -p "${BUNDLE_DIR}/TestGyro"
+cp TestGyro/{DFRobot_RaspberryPi_DC_Motor,robot_mobility_preflight}.py "${BUNDLE_DIR}/TestGyro/"
+
 # Build install.sh from the same source lists
 # ------------------------------------------------------------
 TOP_LEVEL_FILES_STR=""
@@ -171,6 +184,13 @@ BUNDLE_DIR="\$(cd "\$(dirname "\$0")" && pwd)"
 AUTOSTART_DIR="/home/pi/.config/autostart"
 SYSTEMD_DIR="/etc/systemd/system"
 SUDOERS_DST="/etc/sudoers.d/scanner-agent"
+
+# Refuse to clean a Git checkout or a robot without its own calibration.
+[[ ! -e "\${BASE_DIR}/.git" ]] || { echo "Git checkout: use git pull instead"; exit 1; }
+[[ -s "\${BASE_DIR}/robot_mobility_calibration.json" ]] || { echo "Missing fleet registry"; exit 1; }
+for f in DFRobot_RaspberryPi_DC_Motor.py robot_mobility_preflight.py; do
+  [[ -s "\${BUNDLE_DIR}/TestGyro/\$f" ]] || exit 1
+done
 
 TOP_LEVEL_FILES=(
 ${TOP_LEVEL_FILES_STR})
@@ -209,15 +229,21 @@ done
 
 log_step "Stopping scanner-iperf3 template instances"
 
-for p in $(seq 5201 5212); do
-  svc="scanner-iperf3@${p}.service"
-  log_step "Stopping ${svc}"
-  systemctl stop "${svc}" >> "${LOG_FILE}" 2>&1 || true
-  sudo -n systemctl stop "${svc}" >> "${LOG_FILE}" 2>&1 || true
+for p in {5201..5212}; do
+  svc="scanner-iperf3@\${p}.service"
+  log_step "Stopping \${svc}"
+  systemctl stop "\${svc}" >> "\${LOG_FILE}" 2>&1 || true
+  sudo -n systemctl stop "\${svc}" >> "\${LOG_FILE}" 2>&1 || true
 done
 
 KEEP_RUNTIME_ITEMS=(
   _bundle_build
+  robot_mobility_calibration.json
+  monitor_reports
+  monitor_results
+  traffic_state
+  .cache
+  TestGyro
   ap_traffic_config.json
   bundles
   last_register.json
@@ -250,6 +276,9 @@ for item in * .*; do
 done
 
 log_step "Copying payload"
+
+mkdir -p "\${BASE_DIR}/TestGyro"
+cp -a "\${BUNDLE_DIR}/TestGyro/"*.py "\${BASE_DIR}/TestGyro/"
 
 for f in "\${TOP_LEVEL_FILES[@]}"; do
   cp -a "\${BUNDLE_DIR}/\${f}" "\${BASE_DIR}/"
@@ -323,11 +352,11 @@ done
 
 log_step "Stopping scanner-iperf3 template instances"
 
-for p in $(seq 5201 5212); do
-  svc="scanner-iperf3@${p}.service"
-  log_step "Stopping ${svc}"
-  systemctl stop "${svc}" >> "${LOG_FILE}" 2>&1 || true
-  sudo -n systemctl stop "${svc}" >> "${LOG_FILE}" 2>&1 || true
+for p in {5201..5212}; do
+  svc="scanner-iperf3@\${p}.service"
+  log_step "Stopping \${svc}"
+  systemctl stop "\${svc}" >> "\${LOG_FILE}" 2>&1 || true
+  sudo -n systemctl stop "\${svc}" >> "\${LOG_FILE}" 2>&1 || true
 done
 
 log_step "Disabling non-boot services"

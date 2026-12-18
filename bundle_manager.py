@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Tuple
 
 import requests
-from control_http import shared_request as control_request
+from control_http import request as robot_control_request, shared_request as control_request
 
 from config import (
     BASE_DIR,
@@ -177,3 +177,19 @@ def apply_bundle(bundle_id: str, url: str) -> Tuple[bool, str]:
     except Exception as e:
         _blog(f"ERROR {type(e).__name__}: {e}")
         return False, f"bundle apply failed: {type(e).__name__}: {e}"
+
+
+def report_installed_bundle(    nms_base: str,
+    scanner: str,
+    installed_version: str,
+    http_timeout_sec: int,
+    log_func,
+) -> None:
+    url = f"{nms_base}/bootstrap/report/{scanner}"
+    body = {"installed_version": installed_version}
+    try:
+        r = robot_control_request('POST', url, json=body, timeout=http_timeout_sec)
+        if r.status_code != 200:
+            log_func(f"BOOTSTRAP report fail http={r.status_code} body={r.text[:200]}")
+    except Exception as e:
+        log_func(f"BOOTSTRAP report exception: {type(e).__name__}: {e}")

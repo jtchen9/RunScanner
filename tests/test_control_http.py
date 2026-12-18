@@ -121,7 +121,7 @@ class TransportTests(unittest.TestCase):
 
     def test_all_identified_control_callers_use_transport(self):
         for name in ('common_nms.py', 'common_register.py', 'robot_uploader.py',
-                     'robot_agent_handlers.py', 'bundle_manager.py'):
+                     'bundle_manager.py'):
             source = (ROOT / name).read_text()
             self.assertIn('control_request(', source, name)
             tree = ast.parse(source)

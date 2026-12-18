@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import monitor_minute as minute
-import monitor_upload as upload
+import robot_uploader as upload
 from ax210_radio import RadioBusy
 
 

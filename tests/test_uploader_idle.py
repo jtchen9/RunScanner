@@ -8,8 +8,6 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
-import monitor_upload
-
 
 class StopLoop(BaseException):
     pass
@@ -45,7 +43,7 @@ class UploaderIdleTests(unittest.TestCase):
         spec.loader.exec_module(self.uploader)
         self.pending = self.root / 'pending'
         self.pending.mkdir()
-        p = patch.object(monitor_upload, 'PENDING', self.pending)
+        p = patch.object(self.uploader, 'PENDING', self.pending)
         p.start(); self.addCleanup(p.stop)
         self.uploader.wait_for_scan_file = Mock(return_value=False)
         self.uploader.post_once = Mock()

@@ -12,8 +12,8 @@ from common_nms import fetch_commands, ack_command
 from robot_control_recovery import RecoveryWorker
 from robot_control_heartbeat import BusyHeartbeat
 from robot_dispatch import dispatch
-from robot_agent_handlers import (
-    get_av_streaming_flag,
+from robot_handlers_av import get_av_streaming_flag
+from robot_handlers_mobility import (
     get_mobility_report_payload,
     mark_mobility_report_sent,
 )

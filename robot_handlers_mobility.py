@@ -31,6 +31,57 @@ TURN_MOVE_TURN_GAP_SEC = 0.2
 
 ANGLE_EPS_DEG = 0.1
 
+def get_mobility_report_payload():
+    """
+    Return one-shot mobility report payload for command poller.
+    Option B: if pending_report is false or file missing, return {}.
+    """
+    try:
+        if not STATE_PATH.exists():
+            return {}
+
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            return {}
+
+        if not state.get("pending_report", False):
+            return {}
+
+        return {
+            "last_command": state.get("last_command", ""),
+            "last_command_args": state.get("last_command_args", {}),
+            "last_command_received_ts": state.get("last_command_received_ts", 0.0),
+            "last_command_finished_ts": state.get("last_command_finished_ts", 0.0),
+            "last_exec_status": state.get("last_exec_status", ""),
+            "last_error_code": state.get("last_error_code", ""),
+            "last_error_detail": state.get("last_error_detail", ""),
+            "last_location_result": state.get("last_location_result", None),
+        }
+    except Exception:
+        return {}
+
+
+def mark_mobility_report_sent():
+    """
+    Option B: clear pending_report after successful fetch_commands().
+    """
+    try:
+        if not STATE_PATH.exists():
+            return
+
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            return
+
+        state["pending_report"] = False
+        STATE_PATH.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
 def _now_ts() -> float:
     return time.time()
 

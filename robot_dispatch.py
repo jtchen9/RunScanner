@@ -2,26 +2,31 @@
 from typing import Any, Dict, Tuple
 
 from common_nms import parse_args_json
-from robot_agent_handlers import (
+from robot_handlers_scan import (
     exec_scan_start,
     exec_scan_stop,
     exec_scan_once,
+)
+from robot_handlers_av import (
     exec_av_stream_start,
     exec_av_stream_stop,
     exec_audio_play,
     exec_audio_stop,
     exec_tts_say,
+)
+from robot_handlers_voice import (
     exec_voice_start_local,
     exec_voice_stop_local,
     exec_voice_mode_set_local,
     exec_voice_script_set_local,
-    report_installed_bundle,
+)
+from robot_handlers_mobility import (
     exec_mobility_turn,
     exec_mobility_turn_move_turn_forward,
     exec_mobility_turn_move_turn_backward,
     exec_mobility_report_location,
 )
-from bundle_manager import apply_bundle
+from bundle_manager import apply_bundle, report_installed_bundle
 from voice.voice_agent_api import exec_voice_llm_config_set
 
 

@@ -65,11 +65,10 @@ BUNDLE_FILES = [
     "main.py",
     "parse_iw.py",
     "register.py",
-    "scan_payload.py",
     "scan_wifi.sh",
     "scenario_commands.md",
     "uploader.py",
-    "windows.py",
+    "robot_uploader.py",
     "install.sh",   # optional; included if present
 ]
 

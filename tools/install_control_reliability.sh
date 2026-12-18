@@ -13,7 +13,8 @@ import ast
 from pathlib import Path
 for name in ('control_http.py', 'robot_control_recovery.py', 'robot_control_heartbeat.py',
              'robot_agent.py', 'robot_network_recovery.py', 'config.py', 'common_register.py',
-             'common_nms.py', 'robot_uploader.py', 'robot_agent_handlers.py', 'bundle_manager.py'):
+             'common_nms.py', 'robot_uploader.py', 'robot_dispatch.py', 'robot_handlers_av.py',
+             'robot_handlers_mobility.py', 'bundle_manager.py'):
     ast.parse(Path(name).read_text(), filename=name)
 PY
 bash -n register_until_ok.sh
