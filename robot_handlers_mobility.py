@@ -4,6 +4,7 @@ import math
 import re
 import subprocess
 import threading
+from contextlib import contextmanager
 import time
 from pathlib import Path
 from typing import Any, Dict, Tuple
@@ -48,6 +49,7 @@ def get_mobility_report_payload():
             return {}
 
         return {
+            **({"move2scan": state["move2scan"]} if state.get("move2scan") else {}),
             "last_command": state.get("last_command", ""),
             "last_command_args": state.get("last_command_args", {}),
             "last_command_received_ts": state.get("last_command_received_ts", 0.0),
@@ -74,6 +76,7 @@ def mark_mobility_report_sent():
             return
 
         state["pending_report"] = False
+        state.pop("move2scan", None)
         STATE_PATH.write_text(
             json.dumps(state, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -134,6 +137,9 @@ def _append_event(event: str, data: Dict[str, Any]) -> None:
 
 def _set_busy(command: str, args: Dict[str, Any]) -> None:
     state = _load_state()
+    _inline.args = args
+    _inline.result = None
+    state.pop("move2scan", None)
     state["busy"] = True
     state["last_command"] = command
     state["last_command_args"] = args
@@ -168,6 +174,10 @@ def _finish_state(
     state["last_error_detail"] = error_detail
     state["last_location_result"] = location_result
     state["pending_report"] = True
+    extra = getattr(_inline, "result", None)
+    if extra is not None:
+        state["move2scan"] = extra
+        _inline.result = None
     _save_state(state)
 
     _append_event(
@@ -184,6 +194,13 @@ def _finish_state(
 
 def _fail_immediate(error_code: str, error_detail: str) -> Tuple[bool, str]:
     state = _load_state()
+    pending = getattr(_inline, "pending", None)
+    if pending:
+        action, args, received = pending
+        state.update(last_command=action, last_command_args=args,
+                     last_command_received_ts=received, last_command_finished_ts=_now_ts(),
+                     last_location_result=None)
+        state.pop("move2scan", None)
     state["last_exec_status"] = "error"
     state["last_error_code"] = error_code
     state["last_error_detail"] = error_detail
@@ -288,7 +305,27 @@ def _run_move_direction(
     return move_backward(distance_m, move_profile=move_profile)
 
 
+_inline = threading.local()
+
+
+@contextmanager
+def inline_context(action, args):
+    # Preserve identity even if calibration or argument checks fail before _set_busy.
+    _inline.pending = (action, args, _now_ts()) if args.get("_m2s_token") else None
+    try:
+        yield
+    finally:
+        _inline.pending = _inline.result = None
+        _inline.args = {}
+
+
 def _finalize_with_location(movement=None) -> Tuple[bool, str]:
+    # A location-only retry echoes the token but does not rescan.
+    args = getattr(_inline, "args", {})
+    if args.get("_m2s_capture"):
+        from tools.move2scan import capture
+        _inline.result = capture()
+        _inline.result["camera_requested_epoch"] = time.time()
     ok_loc, loc_data = _run_location_capture()
     if movement is not None and isinstance(loc_data, dict):
         loc_data["movement_evidence"] = movement

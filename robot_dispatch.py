@@ -185,7 +185,12 @@ def dispatch(
     # ===================
     if category == "mobility":
         from tools.mechanical_workload import command
-        with command(scanner, cmd_fields):
+        from robot_handlers_mobility import inline_context
+        args = {k: v for k, v in args.items() if k not in ("_m2s_capture", "_m2s_token")}
+        if cmd_fields.get("m2s_token"):
+            args = dict(args, _m2s_token=cmd_fields["m2s_token"],
+                        _m2s_capture=cmd_fields.get("m2s_capture") == "1")
+        with command(scanner, cmd_fields), inline_context(action, args):
             if action == "mobility.turn":
                 ok, detail = exec_mobility_turn(args)
                 return ("ok" if ok else "error"), detail

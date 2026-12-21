@@ -9,6 +9,15 @@ if __name__ == '__main__':
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, interrupt)
     try:
-        raise SystemExit(main(sys.argv[1] if len(sys.argv) == 2 else 'once'))
+        mode = sys.argv[1] if len(sys.argv) == 2 else 'once'
+        inline = False
+        if mode == 'once' and not sys.stdin.isatty():
+            import select
+            if select.select([sys.stdin], [], [], 0.2)[0]:
+                inline = sys.stdin.readline(32).strip() == 'move2scan-v1'
+        if inline:
+            signal.signal(signal.SIGALRM, interrupt)
+            signal.alarm(38)
+        raise SystemExit(main(mode, inline=inline))
     except KeyboardInterrupt:
         raise SystemExit(130)

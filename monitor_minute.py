@@ -101,7 +101,7 @@ def publish(report):
         os.close(fd)
 
 
-def collect(scheduled_epoch=None, config=None):
+def collect(scheduled_epoch=None, config=None, *, inline=False):
     config = CONFIG if config is None else config
     directories()
     if len(list(PENDING.glob('*.json'))) >= 2000:
@@ -132,7 +132,12 @@ def collect(scheduled_epoch=None, config=None):
         report['detail'] = f'{type(exc).__name__}: {exc}'
     report['completed_epoch'] = time.time()
     report['time'] = dt.datetime.fromtimestamp(started).strftime('%Y-%m-%d-%H:%M:%S')
-    publish(report)
+    if inline:
+        # No pending file: the independent uploader must never race the pose decision.
+        report['capture_interval_sec'] = 0
+        print('M2S:' + json.dumps(report, separators=(',', ':'), allow_nan=False), flush=True)
+    else:
+        publish(report)
     # Keep the latest three capture directories for pilot diagnostics. Raw
     # per-chain summary statistics stay in every queued/uploaded report.
     folders = sorted(CAPTURES.glob('monitor_*'), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -148,7 +153,7 @@ def collect(scheduled_epoch=None, config=None):
     return report
 
 
-def main(mode):
+def main(mode, *, inline=False):
     if mode not in ('once', 'loop'):
         raise ValueError('Use once or loop')
     if os.geteuid() != 0:
@@ -163,7 +168,7 @@ def main(mode):
             return 75
         target = time.monotonic()
         while True:
-            report = collect(time.time(), scan_config())
+            report = collect(time.time(), scan_config(), inline=True) if inline else collect(time.time(), scan_config())
             if mode == 'once':
                 return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
             if report['restore_ok'] is False:
