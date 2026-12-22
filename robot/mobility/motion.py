@@ -6,7 +6,7 @@ from collections import deque
 from dataclasses import replace
 from typing import Deque, NamedTuple, Optional, Tuple
 
-from robot.mobility.motor_driver import DFRobot_DC_Motor_IIC
+from robot.mobility.motor_driver import DFRobot_DC_Motor_IIC, all_channels_stopped, reset_stop_evidence
 from icm20948 import ICM20948
 from smbus2 import SMBus as GyroSMBus
 from robot.mobility.vl53l1x import check_blocked
@@ -192,6 +192,10 @@ def _imu_begin() -> Tuple[bool, object, str]:
         return False, None, f"imu_begin_exception: {e}"
 
 
+def motor_stop_confirmed() -> bool:
+    return not _MOTOR_STOP_FAILURE_LATCHED and all_channels_stopped()
+
+
 def _safe_stop(m) -> Tuple[bool, str]:
     """Best-effort emergency stop with retry, reconnect, and failure latch.
 
@@ -201,6 +205,7 @@ def _safe_stop(m) -> Tuple[bool, str]:
     control.
     """
     global _MOTOR_STOP_FAILURE_LATCHED
+    reset_stop_evidence()
 
     errors = []
     for attempt in range(1, MOTOR_STOP_RETRY_COUNT + 1):

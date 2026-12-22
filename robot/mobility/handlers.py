@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, Dict, Tuple
 
 from robot.mobility.motion import (
+    motor_stop_confirmed,
+    reset_stop_evidence,
     move_forward,
     move_backward,
     turn_signed,
@@ -50,6 +52,7 @@ def get_mobility_report_payload():
 
         return {
             **({"move2scan": state["move2scan"]} if state.get("move2scan") else {}),
+            "motor_stop_confirmed": state.get("motor_stop_confirmed") is True,
             "last_command": state.get("last_command", ""),
             "last_command_args": state.get("last_command_args", {}),
             "last_command_received_ts": state.get("last_command_received_ts", 0.0),
@@ -140,6 +143,9 @@ def _set_busy(command: str, args: Dict[str, Any]) -> None:
     _inline.args = args
     _inline.result = None
     state.pop("move2scan", None)
+    if command != "mobility.report.location":
+        reset_stop_evidence()
+        state["motor_stop_confirmed"] = False
     state["busy"] = True
     state["last_command"] = command
     state["last_command_args"] = args
@@ -167,6 +173,8 @@ def _finish_state(
     location_result: Dict[str, Any] | None,
 ) -> None:
     state = _load_state()
+    if state.get("last_command") != "mobility.report.location":
+        state["motor_stop_confirmed"] = motor_stop_confirmed()
     state["busy"] = False
     state["last_command_finished_ts"] = _now_ts()
     state["last_exec_status"] = exec_status
@@ -194,6 +202,7 @@ def _finish_state(
 
 def _fail_immediate(error_code: str, error_detail: str) -> Tuple[bool, str]:
     state = _load_state()
+    state["motor_stop_confirmed"] = False
     pending = getattr(_inline, "pending", None)
     if pending:
         action, args, received = pending

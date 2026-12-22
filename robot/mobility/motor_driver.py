@@ -11,6 +11,21 @@
 '''
 
 import time
+import threading
+
+# The production mobility handler and its motor primitives run synchronously.
+# Evidence belongs to the executing command, never to a concurrent caller.
+_stop_evidence = threading.local()
+
+
+def reset_stop_evidence():
+    _stop_evidence.confirmed = False
+
+
+def all_channels_stopped():
+    """Successful ALL stop writes since the last drive, not wheel telemetry."""
+    return getattr(_stop_evidence, "confirmed", False)
+
 
 # Select the driver library according to the type of development board
 ROCK_PI_BOARD = 0
@@ -182,6 +197,7 @@ class DFRobot_DC_Motor:
       @param orientation    Motor orientation, self.CW (clockwise) or self.CCW (counterclockwise)
       @param speed         Motor pwm duty cycle, in range 0 to 100, otherwise no effective
     '''
+    reset_stop_evidence()
     if orientation != self.CW and orientation != self.CCW:
       self.last_operate_status = self.STA_ERR_PARAMETER
       return
@@ -198,8 +214,20 @@ class DFRobot_DC_Motor:
       @brief Motor stop
       @param id   Motor list, items in range 1 to 2, or id = self.ALL
     '''
+    reset_stop_evidence()
+    # _write_bytes records I2C failure in last_operate_status. Check EVERY
+    # channel before the next write can overwrite it. Attempt both even if
+    # the first failed, then let motion._safe_stop retry the entire stop.
+    failed = []
     for i in self._parse_id(id):
       self._write_bytes(self._REG_MOTOR1_ORIENTATION + 3 * (i - 1), [self.STOP])
+      if self.last_operate_status != self.STA_OK:
+        failed.append(i)
+    if failed:
+      self.last_operate_status = self.STA_ERR_DEVICE_NOT_DETECTED
+      raise OSError(f"Motor stop write failed on channels {failed}")
+    if id == self.ALL:
+      _stop_evidence.confirmed = True
 
   def detecte(self):
     '''!
