@@ -506,15 +506,15 @@
     "twin-scout-echo": {
       "bump_crossing": {
         "negative_y": {
-          "command_distance_m": 2.0,
-          "gz_bias": 0.42309252498432715
+          "command_distance_m": 2.15,
+          "gz_bias": 0.4206586274292879
         },
         "positive_y": {
-          "command_distance_m": 2.0,
-          "gz_bias": 0.42309252498432715
+          "command_distance_m": 2.15,
+          "gz_bias": 0.4206586274292879
         }
       },
-      "calibrated_at_utc": "2026-10-26T23:34:05.991983+00:00",
+      "calibrated_at_utc": "2026-12-22T12:06:50.111570+00:00",
       "distance_model": {
         "cmd_a": 1.0,
         "cmd_b": 0.0
@@ -525,20 +525,20 @@
             "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
-            "seconds_per_meter": 6.0
+            "seconds_per_meter": 6.185567010309279
           },
           "positive_y": {
             "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
-            "seconds_per_meter": 6.0
+            "seconds_per_meter": 6.153846153846154
           }
         },
         "forward": {
           "left_speed": 30,
           "minimum_distance_m": 0.1,
           "right_speed": 30,
-          "seconds_per_meter": 9.183673469387756
+          "seconds_per_meter": 9.523809523809524
         },
         "heading_hold": {
           "deadband_deg": 2.0,
@@ -548,12 +548,12 @@
         "model": "balanced_timed_v2",
         "travel_heading_offset_deg": 0.0,
         "turning": {
-          "ccw_stop_margin_deg": 3.7,
-          "cw_stop_margin_deg": 3.8,
+          "ccw_stop_margin_deg": 3.9,
+          "cw_stop_margin_deg": 3.7,
           "speed": 30
         }
       },
-      "gz_bias": 0.42309252498432715,
+      "gz_bias": 0.4206586274292879,
       "production_loader_enabled": true,
       "quality": {
         "drivetrain_v2": {
@@ -564,8 +564,8 @@
       },
       "source": "/opt/_RunScanner/TestGyro/calibration/drivetrain_v2_result.json",
       "turning": {
-        "ccw_stop_margin_deg": 3.7,
-        "cw_stop_margin_deg": 3.8
+        "ccw_stop_margin_deg": 3.9,
+        "cw_stop_margin_deg": 3.7
       }
     },
     "twin-scout-foxtrot": {
