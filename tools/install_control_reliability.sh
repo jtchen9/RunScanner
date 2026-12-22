@@ -11,10 +11,10 @@ for cmd in runuser python3 systemctl install mktemp; do command -v "$cmd" >/dev/
 python3 - <<'PY'
 import ast
 from pathlib import Path
-for name in ('control_http.py', 'robot/network/control_recovery.py', 'robot/network/control_heartbeat.py',
-             'robot/agent.py', 'robot/network/wifi_recovery.py', 'config.py', 'common_register.py',
-             'common_nms.py', 'robot/uploader.py', 'robot/dispatch.py', 'robot/handlers/av.py',
-             'robot/mobility/handlers.py', 'bundle_manager.py'):
+for name in ('shared/control_http.py', 'robot/network/control_recovery.py', 'robot/network/control_heartbeat.py',
+             'robot/agent.py', 'robot/network/wifi_recovery.py', 'config.py', 'shared/registration.py',
+             'shared/nms.py', 'robot/uploader.py', 'robot/dispatch.py', 'robot/handlers/av.py',
+             'robot/mobility/handlers.py', 'shared/bundle_manager.py'):
     ast.parse(Path(name).read_text(), filename=name)
 PY
 bash -n register_until_ok.sh

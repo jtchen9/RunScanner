@@ -7,7 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import requests
 from config import NMS_CACHE_FILE, FIXED_NMS_BASE
-from control_http import DeviceAdapter
+from shared.control_http import DeviceAdapter
 from tools.scanner_control_wifi import control_selection
 
 

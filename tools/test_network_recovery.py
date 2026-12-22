@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 import requests
 from robot.network.wifi_recovery import NetworkRecovery, ACTIVATE, wifi_state
-from common_nms import fetch_commands
+from shared.nms import fetch_commands
 
 
 class RecoveryTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class RecoveryTests(unittest.TestCase):
             run.return_value = (0, raw)
             self.assertEqual(wifi_state(), wanted)
 
-    @patch('common_nms.requests.post')
+    @patch('shared.nms.requests.post')
     def test_transport_vs_http_and_bad_json(self, post):
         def fetch():
             return fetch_commands('http://nms', 'robot', 20, 10)

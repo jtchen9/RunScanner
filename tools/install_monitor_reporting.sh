@@ -10,7 +10,7 @@ fi
 /usr/bin/python3 - <<'PY'
 from pathlib import Path
 from config import get_nms_base
-from control_http import request
+from shared.control_http import request
 from tools.scanner_control_wifi import get_control_iface
 assert Path('/etc/scanner/control-wifi-driver').read_text().strip() == 'brcmfmac', 'Install native control reliability first'
 assert get_control_iface(), 'Native interface unavailable'

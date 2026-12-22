@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import requests
-import control_http as transport
+import shared.control_http as transport
 from tools import scanner_control_wifi as selector
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,8 +120,8 @@ class TransportTests(unittest.TestCase):
             robot.assert_not_called()
 
     def test_all_identified_control_callers_use_transport(self):
-        for name in ('common_nms.py', 'common_register.py', 'robot/uploader.py',
-                     'bundle_manager.py'):
+        for name in ('shared/nms.py', 'shared/registration.py', 'robot/uploader.py',
+                     'shared/bundle_manager.py'):
             source = (ROOT / name).read_text()
             self.assertIn('control_request(', source, name)
             tree = ast.parse(source)
@@ -135,16 +135,16 @@ class TransportTests(unittest.TestCase):
         self.assertNotIn('urlopen', probe)
 
     def test_poll_reports_bind_failure_as_transport_failure(self):
-        from common_nms import fetch_commands
-        with patch('common_nms.control_request', side_effect=transport.ControlUnavailable('native unavailable')):
+        from shared.nms import fetch_commands
+        with patch('shared.nms.control_request', side_effect=transport.ControlUnavailable('native unavailable')):
             ok, result = fetch_commands(self.base, 'robot', 20, 3)
         self.assertFalse(ok)
         self.assertTrue(result['transport_failure'])
 
     def test_server_error_is_not_a_binding_error(self):
-        from common_nms import fetch_commands
+        from shared.nms import fetch_commands
         from unittest.mock import Mock
-        with patch('common_nms.control_request', return_value=Mock(status_code=503, text='busy')):
+        with patch('shared.nms.control_request', return_value=Mock(status_code=503, text='busy')):
             ok, result = fetch_commands(self.base, 'robot', 20, 3)
         self.assertFalse(ok)
         self.assertNotIn('transport_failure', result)

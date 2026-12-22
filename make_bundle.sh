@@ -20,11 +20,6 @@ cd "${BASE_DIR}"
 # One single source of truth for top-level files
 TOP_LEVEL_FILES=(
   agent.py
-  bundle_manager.py
-  common_log.py
-  common_nms.py
-  common_register.py
-  control_http.py
   config.py
   main.py
   make_bundle.sh
@@ -37,6 +32,7 @@ TOP_LEVEL_FILES=(
 )
 
 REQUIRED_DIRS=(
+  shared
   robot
   ax210_monitor
   tools
@@ -107,16 +103,16 @@ for d in "${REQUIRED_DIRS[@]}"; do
   cp -a "${d}" "${BUNDLE_DIR}/"
 done
 
+# Keep optional AP entry points and their package together.
+if [[ -d ap ]]; then
+  cp -a ap "${BUNDLE_DIR}/"
+fi
 # Optional extras if present
 OPTIONAL_FILES=(
   ap_agent.py
-  ap_dispatch.py
-  ap_handlers_status.py
-  ap_handlers_traffic.py
   ap_register.py
   ap_register_until_ok.sh
   ap_uploader.py
-  common_ap_nms.py
 )
 
 for f in "${OPTIONAL_FILES[@]}"; do
@@ -168,7 +164,8 @@ SUDOERS_DST="/etc/sudoers.d/scanner-agent"
 # Refuse to clean a Git checkout or a robot without its own calibration.
 [[ ! -e "\${BASE_DIR}/.git" ]] || { echo "Git checkout: use git pull instead"; exit 1; }
 [[ -s "\${BASE_DIR}/robot_mobility_calibration.json" ]] || { echo "Missing fleet registry"; exit 1; }
-for f in robot/{agent,dispatch,uploader,status_report,health_check}.py \
+for f in shared/{__init__,bundle_manager,control_http,log,nms,registration}.py \
+         robot/{agent,dispatch,uploader,status_report,health_check}.py \
          robot/handlers/{__init__,scan,av,voice,traffic}.py \
          robot/network/{__init__,control_heartbeat,control_recovery,wifi_recovery,sta_wifi,monitor_minute}.py \
          TestGyro/robot_mobility_preflight.py robot/__init__.py robot/mobility/{__init__,handlers,motion,motor_driver,calibration_registry,vl53l1x,location_capture,snapshot_capture,apriltag_snapshot_pose}.py; do
@@ -272,16 +269,15 @@ for d in "\${REQUIRED_DIRS[@]}"; do
 done
 
 log_step "Copying optional AP files"
+if [[ -d "\${BUNDLE_DIR}/ap" ]]; then
+  cp -a "\${BUNDLE_DIR}/ap" "\${BASE_DIR}/"
+fi
 
 for f in \
   ap_agent.py \
-  ap_dispatch.py \
-  ap_handlers_status.py \
-  ap_handlers_traffic.py \
   ap_register.py \
   ap_register_until_ok.sh \
-  ap_uploader.py \
-  common_ap_nms.py
+  ap_uploader.py
 do
   if [[ -f "\${BUNDLE_DIR}/\${f}" ]]; then
     cp -a "\${BUNDLE_DIR}/\${f}" "\${BASE_DIR}/"

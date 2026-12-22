@@ -13,7 +13,7 @@ from config import (
     TIME_FMT,
     local_ts,
 )
-from common_register import perform_registration
+from shared.registration import perform_registration
 
 
 VOICE_CFG = BASE_DIR / "voice" / "voice_config.json"

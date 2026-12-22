@@ -42,12 +42,11 @@ per-access-category bytes or individual mesh backhaul hops.
    access. Preserve the previous bundle and configuration. From the build
    checkout review BUNDLE_ID and the file lists in ap_make_bundle.sh and
    ap_installer.sh. Build with Bash and verify the ZIP contains install.sh,
-   the AP Python modules, shared dependencies and services/ap-*.init files.
+   the root AP entry points, ap/ and shared/ and services/ap-*.init files.
 2. Publish the intended bundle to the NMS bundle repository. For first setup
    verify the retrieved GET /bootstrap/bundle/{bundle_id} archive and use
-   its installer on the intended AP. For an existing AP verify the update
-   mechanism on that firmware first: bundle.apply can be acknowledged before
-   installation. Never infer successful installation from that response.
+   its installer on the intended AP. The AP dispatcher does not implement
+   bundle.apply. Use the AP installer for updates as well as first setup.
 3. Check /opt/_RunScanner/bundle_apply.log, installed init scripts, registration
    and a fresh poll after restart. Check the MCS sampler and uploader separately.
    The AP uses init scripts, not the Pi systemd units. Avoid launching a second

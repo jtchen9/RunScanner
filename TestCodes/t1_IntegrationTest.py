@@ -60,7 +60,7 @@ HTTP_TIMEOUT: float
 
 BUNDLE_FILES = [
     "agent.py",
-    "bundle_manager.py",
+    "shared/bundle_manager.py",
     "config.py",
     "main.py",
     "parse_iw.py",

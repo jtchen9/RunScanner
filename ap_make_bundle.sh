@@ -21,18 +21,9 @@ cd "${BASE_DIR}"
 
 TOP_LEVEL_FILES=(
   ap_agent.py
-  ap_dispatch.py
-  ap_handlers_status.py
-  ap_handlers_traffic.py
   ap_register.py
   ap_register_until_ok.sh
   ap_uploader.py
-  bundle_manager.py
-  common_ap_nms.py
-  common_log.py
-  common_nms.py
-  common_register.py
-  control_http.py
   config.py
   ap_make_bundle.sh
   ap_installer.sh
@@ -44,10 +35,23 @@ OPTIONAL_TOP_LEVEL_FILES=(
 )
 
 REQUIRED_DIRS=(
+  ap
+  shared
   services
 )
 
-REQUIRED_SERVICE_FILES=(
+REQUIRED_PAYLOAD_FILES=(
+  ap/__init__.py
+  shared/__init__.py
+  ap/dispatch.py
+  ap/status.py
+  ap/traffic.py
+  ap/nms.py
+  shared/log.py
+  shared/nms.py
+  shared/registration.py
+  shared/control_http.py
+  shared/bundle_manager.py
   services/ap-agent.init
   services/ap-uploader.init
   services/ap-mcs-sampler.init
@@ -77,9 +81,9 @@ for d in "${REQUIRED_DIRS[@]}"; do
   fi
 done
 
-for f in "${REQUIRED_SERVICE_FILES[@]}"; do
+for f in "${REQUIRED_PAYLOAD_FILES[@]}"; do
   if [[ ! -f "${f}" ]]; then
-    echo "ERROR: required service/init file missing: ${f}"
+    echo "ERROR: required payload file missing: ${f}"
     exit 1
   fi
 done
@@ -158,8 +162,8 @@ echo "Bundle directory : ${BUNDLE_DIR}"
 echo "Bundle zip       : ${OUT_DIR}/${ZIP_NAME}"
 echo "Installer inside : ${BUNDLE_ID}/install.sh"
 echo
-echo "Included required service/init files:"
-for f in "${REQUIRED_SERVICE_FILES[@]}"; do
+echo "Included required payload files:"
+for f in "${REQUIRED_PAYLOAD_FILES[@]}"; do
   echo "  - ${f}"
 done
 

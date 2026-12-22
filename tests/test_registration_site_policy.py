@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-SOURCE=Path(__file__).resolve().parents[1]/'common_register.py'
+SOURCE=Path(__file__).resolve().parents[1]/'shared/registration.py'
 
 
 class SitePolicyTests(unittest.TestCase):

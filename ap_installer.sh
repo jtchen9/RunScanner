@@ -19,28 +19,36 @@ INIT_DIR="/etc/init.d"
 
 TOP_LEVEL_FILES="
   ap_agent.py
-  ap_dispatch.py
-  ap_handlers_status.py
-  ap_handlers_traffic.py
   ap_register.py
   ap_register_until_ok.sh
   ap_uploader.py
-  bundle_manager.py
-  common_ap_nms.py
-  common_log.py
-  common_nms.py
-  common_register.py
-  control_http.py
   config.py
+  ap_installer.sh
   ap_make_bundle.sh
   ap_mcs_sampler_daemon.sh
 "
 
-REQUIRED_DIRS="services"
+REQUIRED_DIRS="ap shared services"
+REQUIRED_PAYLOAD_FILES="
+  ap/__init__.py
+  shared/__init__.py
+  ap/dispatch.py
+  ap/status.py
+  ap/traffic.py
+  ap/nms.py
+  shared/log.py
+  shared/nms.py
+  shared/registration.py
+  shared/control_http.py
+  shared/bundle_manager.py
+  services/ap-agent.init
+  services/ap-uploader.init
+  services/ap-mcs-sampler.init
+"
 
 log_step "Verifying bundle contents"
 
-for f in ${TOP_LEVEL_FILES}; do
+for f in ${TOP_LEVEL_FILES} ${REQUIRED_PAYLOAD_FILES}; do
   if [ ! -f "${BUNDLE_DIR}/${f}" ]; then
     log_step "ERROR missing file: ${f}"
     exit 1
@@ -53,6 +61,11 @@ for d in ${REQUIRED_DIRS}; do
     exit 1
   fi
 done
+
+if [ -e "${BASE_DIR}/.git" ] || [ -e "${BASE_DIR}/robot_mobility_calibration.json" ]; then
+  log_step "Refusing AP installation over a Git checkout or robot registry"
+  exit 1
+fi
 
 STOP_SERVICES="ap-uploader"
 

@@ -45,7 +45,7 @@ def local_ts() -> str:
 # bundle
 # ------------------------------------------------------------------
 BUNDLES_DIR = BASE_DIR / "bundles"
-ACTIVE_BUNDLE_FILE = BUNDLES_DIR / "active_bundle.txt"  # written by bundle_manager.py
+ACTIVE_BUNDLE_FILE = BUNDLES_DIR / "active_bundle.txt"  # written by shared/bundle_manager.py
 
 
 def get_bundle_version() -> str:
@@ -69,7 +69,7 @@ def _probe_nms(base: str) -> bool:
     """Return True if NMS /health responds."""
     try:
         # AP registration uses its normal WAN path; robots use selected control Wi-Fi.
-        from control_http import shared_request
+        from shared.control_http import shared_request
         with shared_request('GET', f"{base.rstrip('/')}/health", timeout=NMS_TIMEOUT_SEC) as response:
             return response.status_code == 200
     except Exception:

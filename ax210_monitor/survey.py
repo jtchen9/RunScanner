@@ -14,7 +14,7 @@ import zipfile
 
 from ax210_radio import RadioLease
 from robot.network.sta_wifi import desired_state
-from control_http import request as control_request
+from shared.control_http import request as control_request
 from tools.scanner_control_wifi import control_selection
 from .capture import Collector, enabled_frequencies, run, utc, save_json
 from .results import analyze

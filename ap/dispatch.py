@@ -4,9 +4,9 @@ import re
 import json
 from typing import Any, Dict, Tuple, List
 
-from common_nms import parse_args_json
-from ap_handlers_traffic import set_traffic_enabled
-from ap_handlers_status import get_ap_status
+from shared.nms import parse_args_json
+from ap.traffic import set_traffic_enabled
+from ap.status import get_ap_status
 
 AP_INTERFACES = ["wlan0.1", "wlan0.2", "wlan0.3", "wlan0.4", "wlan0.5",
                  "wlan1.1", "wlan1.2", "wlan1.3", "wlan1.4", "wlan1.5",

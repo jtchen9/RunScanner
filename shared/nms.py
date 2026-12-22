@@ -3,7 +3,7 @@ import json
 from typing import Any, Dict, Tuple, Callable, Optional
 
 import requests
-from control_http import request as control_request
+from shared.control_http import request as control_request
 
 
 def fetch_commands(
@@ -58,6 +58,7 @@ def ack_command(
     http_timeout_sec: int,
     ts_func: Callable[[], str],
     log_func: Optional[Callable[[str], None]] = None,
+    *, send: Callable = control_request,
 ) -> None:
     """
     Best-effort ACK. Never raises.
@@ -70,7 +71,7 @@ def ack_command(
         "finished_at": ts_func(),
     }
     try:
-        r = control_request('POST', url, json=body, timeout=http_timeout_sec)
+        r = send('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200 and log_func is not None:
             log_func(f"ACK fail cmd_id={cmd_id} http={r.status_code} body={r.text[:200]}")
     except Exception as e:

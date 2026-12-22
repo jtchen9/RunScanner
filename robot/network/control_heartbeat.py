@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import threading
 import time
 
-from control_http import request
+from shared.control_http import request
 from robot.status_report import build_status_report
 from tools import mechanical_workload as workload
 

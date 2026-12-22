@@ -4,9 +4,9 @@ import time
 import json
 from pathlib import Path
 
-from control_http import request as control_request
+from shared.control_http import request as control_request
 
-from common_log import append_log_line
+from shared.log import append_log_line
 
 from config import (
     BASE_DIR,

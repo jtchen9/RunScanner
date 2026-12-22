@@ -11,7 +11,7 @@ from config import (
     TIME_FMT,
     local_ts,
 )
-from common_register import perform_registration
+from shared.registration import perform_registration
 
 HTTP_TIMEOUT_SEC = 6
 

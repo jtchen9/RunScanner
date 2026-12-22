@@ -25,15 +25,15 @@ class UploaderIdleTests(unittest.TestCase):
         config.SCANNER_NAME_FILE.write_text('twin-scout-echo')
         config.LATEST_JSON_FILE = self.root / 'latest_scan.json'
         config.local_ts = Mock()
-        http = types.ModuleType('control_http')
+        http = types.ModuleType('shared.control_http')
         http.request = Mock()
-        common = types.ModuleType('common_log')
+        common = types.ModuleType('shared.log')
         common.append_log_line = Mock()
         minute = types.ModuleType('robot.network.monitor_minute')
         minute.enabled = Mock(return_value=True)
         self.mode = minute.enabled
-        modules = {'config': config, 'control_http': http,
-                   'common_log': common, 'robot.network.monitor_minute': minute,
+        modules = {'config': config, 'shared.control_http': http,
+                   'shared.log': common, 'robot.network.monitor_minute': minute,
                    'requests': types.ModuleType('requests')}
         p = patch.dict(sys.modules, modules)
         p.start(); self.addCleanup(p.stop)

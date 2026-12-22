@@ -6,7 +6,7 @@ from typing import Dict, Any, List, Optional
 from pathlib import Path
 
 from config import get_mac_address
-from common_register import get_ip_best_effort
+from shared.registration import get_ip_best_effort
 
 AP_INTERFACES = ["wlan0.1", "wlan0.2", "wlan0.3", "wlan0.4", "wlan0.5",
                  "wlan1.1", "wlan1.2", "wlan1.3", "wlan1.4", "wlan1.5",

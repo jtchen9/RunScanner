@@ -9,9 +9,9 @@ from config import (
     local_ts,
 )
 
-from common_log import append_log_line
-from common_ap_nms import post_ap_traffic
-from ap_handlers_traffic import is_traffic_enabled, get_ap_traffic_report
+from shared.log import append_log_line
+from ap.nms import post_ap_traffic
+from ap.traffic import is_traffic_enabled, get_ap_traffic_report
 
 INTERVAL_SEC = int(os.getenv("AP_UPLOAD_INTERVAL_SEC", "60"))
 HTTP_TIMEOUT_SEC = int(os.getenv("HTTP_TIMEOUT_SEC", "10"))

@@ -7,8 +7,8 @@ import os
 import time
 import subprocess
 
-from common_log import append_log_line
-from common_nms import fetch_commands, ack_command
+from shared.log import append_log_line
+from shared.nms import fetch_commands, ack_command
 from robot.network.control_recovery import RecoveryWorker
 from robot.network.control_heartbeat import BusyHeartbeat
 from robot.dispatch import dispatch

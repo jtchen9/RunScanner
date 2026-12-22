@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from typing import Any, Dict, Tuple
 
-from common_nms import parse_args_json
+from shared.nms import parse_args_json
 from robot.handlers.scan import (
     exec_scan_start,
     exec_scan_stop,
@@ -26,7 +26,7 @@ from robot.mobility.handlers import (
     exec_mobility_turn_move_turn_backward,
     exec_mobility_report_location,
 )
-from bundle_manager import apply_bundle, report_installed_bundle
+from shared.bundle_manager import apply_bundle, report_installed_bundle
 from voice.voice_agent_api import exec_voice_llm_config_set
 
 

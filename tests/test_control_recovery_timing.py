@@ -75,7 +75,7 @@ class RecoveryTimingTests(unittest.TestCase):
 
 class DiscoveryTimingTests(unittest.TestCase):
     def test_health_url_normalizes_trailing_slash(self):
-        with patch('control_http.shared_request') as request:
+        with patch('shared.control_http.shared_request') as request:
             request.return_value.__enter__.return_value.status_code=200
             self.assertTrue(config._probe_nms(config.FIXED_NMS_BASE+'/'))
             request.assert_called_once_with('GET', config.FIXED_NMS_BASE+'/health',

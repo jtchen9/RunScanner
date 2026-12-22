@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Tuple
 
 import requests
-from control_http import request as robot_control_request, shared_request as control_request
+from shared.control_http import request as robot_control_request, shared_request as control_request
 
 from config import (
     BASE_DIR,

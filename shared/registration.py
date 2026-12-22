@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 
 import requests
-from control_http import shared_request as control_request
+from shared.control_http import shared_request as control_request
 from config import get_ax210_iface
-MOBILITY_CAPTURE_SCRIPT = str(Path(__file__).resolve().parent / "robot/mobility/location_capture.py")
+MOBILITY_CAPTURE_SCRIPT = str(Path(__file__).resolve().parents[1] / "robot/mobility/location_capture.py")
 
 
 def registration_location_required(nms_base: str, timeout: float) -> bool:
@@ -157,6 +157,9 @@ def get_ip_best_effort() -> str:
       3) Do NOT fall back to wlan0, because wlan0 is control plane
          and must not be advertised as iperf3 data-plane IP
     """
+    # AP images have no robot AX210 payload interface or selector package.
+    if Path("/sys/class/net/wan").exists():
+        return ""
     ax_iface = get_ax210_iface()
     if not ax_iface:
         return ""
