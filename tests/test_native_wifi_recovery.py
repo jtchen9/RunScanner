@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import mock_open, patch
 
-import robot_network_recovery as r
+import robot.network.wifi_recovery as r
 from tools import scanner_control_wifi as selection
 
 ROOT = Path(__file__).resolve().parents[1]

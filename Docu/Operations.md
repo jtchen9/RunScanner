@@ -38,8 +38,8 @@ here does not mean a command is allowed in a scheduled script.
 | Trigger | Path or responsibility |
 |---|---|
 | Desktop login | autostart/myscript.desktop → main.py; separate from system services |
-| scanner-agent | register_until_ok.sh before agent.py → robot_agent.py |
-| scanner-uploader | uploader.py → robot_uploader.py |
+| scanner-agent | register_until_ok.sh before agent.py → robot/agent.py |
+| scanner-uploader | uploader.py → robot/uploader.py |
 | scanner-poller | scan_wifi.sh loop unless a systemd override selects monitor reporting |
 | Optional services | scanner-voice, scanner-avstream, scanner-scan-shutdown and scanner-iperf3@ instances |
 

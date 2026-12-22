@@ -4,7 +4,7 @@ import threading
 import time
 
 from control_http import request
-from robot_status_report import build_status_report
+from robot.status_report import build_status_report
 from tools import mechanical_workload as workload
 
 

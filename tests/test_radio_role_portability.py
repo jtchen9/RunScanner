@@ -20,7 +20,7 @@ def load(name):
 
 
 config = load('config')
-status = load('robot_status_report')
+status = load('robot/status_report')
 
 
 class RadioRoleTests(unittest.TestCase):

@@ -29,16 +29,16 @@ class UploaderIdleTests(unittest.TestCase):
         http.request = Mock()
         common = types.ModuleType('common_log')
         common.append_log_line = Mock()
-        minute = types.ModuleType('monitor_minute')
+        minute = types.ModuleType('robot.network.monitor_minute')
         minute.enabled = Mock(return_value=True)
         self.mode = minute.enabled
         modules = {'config': config, 'control_http': http,
-                   'common_log': common, 'monitor_minute': minute,
+                   'common_log': common, 'robot.network.monitor_minute': minute,
                    'requests': types.ModuleType('requests')}
         p = patch.dict(sys.modules, modules)
         p.start(); self.addCleanup(p.stop)
         spec = importlib.util.spec_from_file_location(
-            'uploader_under_test', Path(__file__).resolve().parents[1] / 'robot_uploader.py')
+            'uploader_under_test', Path(__file__).resolve().parents[1] / 'robot/uploader.py')
         self.uploader = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.uploader)
         self.pending = self.root / 'pending'

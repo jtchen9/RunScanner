@@ -5,8 +5,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import config
-import robot_network_recovery as policy
-from robot_control_recovery import RecoveryWorker
+import robot.network.wifi_recovery as policy
+from robot.network.control_recovery import RecoveryWorker
 
 
 class RecoveryTimingTests(unittest.TestCase):

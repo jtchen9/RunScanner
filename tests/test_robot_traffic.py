@@ -16,11 +16,11 @@ config.TRAFFIC_STATE_DIR = Path('/unused')
 config.TRAFFIC_IPERF3_BIN = '/usr/bin/iperf3'
 config.get_ax210_iface = lambda: 'ax210'
 config.local_ts = lambda: '2026-10-22-16:00:00'
-status = types.ModuleType('robot_status_report')
+status = types.ModuleType('robot.status_report')
 status.get_wifi_status = lambda iface: {'iface': iface, 'connected': True}
 sys.modules['config'] = config
-sys.modules['robot_status_report'] = status
-spec = importlib.util.spec_from_file_location('robot_handlers_traffic', ROOT / 'robot_handlers_traffic.py')
+sys.modules['robot.status_report'] = status
+spec = importlib.util.spec_from_file_location('robot.handlers.traffic', ROOT / 'robot/handlers/traffic.py')
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 import requests
-from robot_network_recovery import NetworkRecovery, ACTIVATE, wifi_state
+from robot.network.wifi_recovery import NetworkRecovery, ACTIVATE, wifi_state
 from common_nms import fetch_commands
 
 
@@ -11,8 +11,8 @@ class RecoveryTests(unittest.TestCase):
         self.log = Mock()
         self.r = NetworkRecovery(self.log, clock=lambda: self.now, sleep=lambda n: None)
 
-    @patch('robot_network_recovery.wifi_state', return_value='disconnected')
-    @patch('robot_network_recovery.run', return_value=(10, ''))
+    @patch('robot.network.wifi_recovery.wifi_state', return_value='disconnected')
+    @patch('robot.network.wifi_recovery.run', return_value=(10, ''))
     def test_only_two_attempts_across_repeated_failures(self, run, state):
         self.assertTrue(self.r.failed('offline'))
         for _ in range(10):
@@ -23,8 +23,8 @@ class RecoveryTests(unittest.TestCase):
         self.r.failed('new outage')
         self.assertEqual(run.call_count, 4)
 
-    @patch('robot_network_recovery.wifi_state', return_value='connected')
-    @patch('robot_network_recovery.run')
+    @patch('robot.network.wifi_recovery.wifi_state', return_value='connected')
+    @patch('robot.network.wifi_recovery.run')
     def test_nms_down_wifi_healthy_no_reset(self, run, state):
         self.assertFalse(self.r.failed('offline'))
         self.now = 41
@@ -32,27 +32,27 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self.r.failed('offline'))
         run.assert_not_called()
 
-    @patch('robot_network_recovery.wifi_state', return_value='unknown')
-    @patch('robot_network_recovery.run')
+    @patch('robot.network.wifi_recovery.wifi_state', return_value='unknown')
+    @patch('robot.network.wifi_recovery.run')
     def test_unknown_no_reset(self, run, state):
         self.assertFalse(self.r.failed('offline'))
         run.assert_not_called()
 
-    @patch('robot_network_recovery.wifi_state', return_value='disconnected')
-    @patch('robot_network_recovery.run', return_value=(0, ''))
+    @patch('robot.network.wifi_recovery.wifi_state', return_value='disconnected')
+    @patch('robot.network.wifi_recovery.run', return_value=(0, ''))
     def test_nmcli_success_does_not_reset_budget(self, run, state):
         self.r.failed('offline')
         self.r.failed('offline')
         self.r.failed('offline')
         self.assertEqual(run.call_count, 2)
 
-    @patch('robot_network_recovery.os.path.exists', return_value=True)
-    @patch('robot_network_recovery.run')
+    @patch('robot.network.wifi_recovery.os.path.exists', return_value=True)
+    @patch('robot.network.wifi_recovery.run')
     def test_maintenance_pause(self, run, exists):
         self.assertFalse(self.r.failed('offline'))
         run.assert_not_called()
 
-    @patch('robot_network_recovery.run')
+    @patch('robot.network.wifi_recovery.run')
     def test_device_states(self, run):
         for raw, wanted in [('100 (connected)', 'connected'), ('30 (disconnected)', 'disconnected'),
                             ('60 (need authentication)', 'disconnected'), ('20 (unavailable)', 'unknown'),

@@ -11,8 +11,8 @@ def capture():
     # Called after the final drive function returns, before the location camera.
     stopped = time.time()
     try:
-        from monitor_minute import enabled
-        from robot_handlers_scan import SCAN_SCRIPT
+        from robot.network.monitor_minute import enabled
+        from robot.handlers.scan import SCAN_SCRIPT
         if not enabled():
             raise RuntimeError("AX210 monitor mode is required")
         # Reuse the installed sudo rule, radio lock and live frequency selection.

@@ -11,7 +11,7 @@ from config import get_bundle_version
 import shutil
 from config import BASE_DIR, SYSTEMCTL, SUDO, SERVICE_SCANNER_POLLER
 from voice.voice_llm import llm_runtime_ready
-from robot_status_report import build_status_report
+from robot.status_report import build_status_report
 
 REGISTER_PY = BASE_DIR / "register.py"
 SCANNER_NAME_FILE = BASE_DIR / "scanner_name.txt"

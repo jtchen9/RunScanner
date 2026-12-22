@@ -12,7 +12,7 @@ TS_STATE_FILE="/var/lib/tailscale/tailscaled.state"
 
 # RuntimeDirectory is created by scanner-agent.service. This owner remains
 # independent while registration (including location capture) is blocked.
-$PY /opt/_RunScanner/robot_control_recovery.py &
+$PY /opt/_RunScanner/robot/network/control_recovery.py &
 CONTROL_RECOVERY_PID=$!
 stop_control_recovery() {
   kill "$CONTROL_RECOVERY_PID" 2>/dev/null || true

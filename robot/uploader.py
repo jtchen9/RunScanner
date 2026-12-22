@@ -45,7 +45,7 @@ def read_scanner_name() -> str:
         return ""
 
 
-PENDING = Path(__file__).resolve().parent / 'monitor_reports/pending'
+PENDING = Path(__file__).resolve().parents[1] / 'monitor_reports/pending'
 
 
 def upload_pending(nms_base, scanner, request, log, limit=10):
@@ -144,7 +144,7 @@ def main() -> None:
 
     while True:
         try:
-            from monitor_minute import enabled
+            from robot.network.monitor_minute import enabled
             # Pending monitor reports survive mode changes and NMS outages.
             if any(PENDING.glob('*.json')):
                 scanner = read_scanner_name()

@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-import robot_network_recovery as policy
-from robot_control_recovery import RecoveryWorker
+import robot.network.wifi_recovery as policy
+from robot.network.control_recovery import RecoveryWorker
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('native_profile_helper', ROOT / 'tools/scanner-wifi-activate.py')

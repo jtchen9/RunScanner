@@ -28,7 +28,7 @@ done
 python3 -I - <<'PY'
 import ast
 from pathlib import Path
-for name in ('robot_network_recovery.py', 'tools/scanner-wifi-activate.py',
+for name in ('robot/network/wifi_recovery.py', 'tools/scanner-wifi-activate.py',
              'tools/scanner_control_wifi.py'):
     ast.parse(Path(name).read_text(), filename=name)
 PY

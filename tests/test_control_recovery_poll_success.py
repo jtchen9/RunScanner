@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-import robot_network_recovery as recovery
+import robot.network.wifi_recovery as recovery
 
 
 class PollSuccessRecoveryTests(unittest.TestCase):

@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-import robot_network_recovery as r
+import robot.network.wifi_recovery as r
 spec = importlib.util.spec_from_file_location('wifi_helper', Path(__file__).resolve().parents[1] / 'tools/scanner-wifi-activate.py')
 h = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(h)

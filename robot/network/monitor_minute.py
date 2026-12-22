@@ -14,7 +14,7 @@ from ax210_radio import RadioBusy, _open_lock
 from ax210_monitor.capture import save_json
 from ax210_monitor.survey import run_survey
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 MODE_FILE = Path('/etc/scanner/scan-mode')
 CHANNEL_FILE = Path('/run/scanner-agent/scan-channels.json')
 PENDING = ROOT / 'monitor_reports/pending'

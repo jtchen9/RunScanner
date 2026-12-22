@@ -68,7 +68,7 @@ BUNDLE_FILES = [
     "scan_wifi.sh",
     "scenario_commands.md",
     "uploader.py",
-    "robot_uploader.py",
+    "robot/uploader.py",
     "install.sh",   # optional; included if present
 ]
 

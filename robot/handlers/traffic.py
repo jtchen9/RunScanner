@@ -16,7 +16,7 @@ import time
 import uuid
 
 from config import TRAFFIC_STATE_DIR, TRAFFIC_IPERF3_BIN, get_ax210_iface, local_ts
-from robot_status_report import get_wifi_status
+from robot.status_report import get_wifi_status
 from ax210_radio import RadioLease
 
 AC_TO_TOS = {"vo": 184, "vi": 136, "be": 0, "bk": 32}

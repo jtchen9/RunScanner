@@ -22,7 +22,8 @@ class InstallTests(unittest.TestCase):
         root = Path(temporary.name)
         repo = root / 'repo'
         (repo / 'tools').mkdir(parents=True)
-        shutil.copy(ROOT / 'robot_network_recovery.py', repo)
+        (repo / 'robot/network').mkdir(parents=True)
+        shutil.copy(ROOT / 'robot/network/wifi_recovery.py', repo / 'robot/network')
         for name in ('scanner-wifi-activate.py', 'scanner_control_wifi.py', 'scanner-agent-wifi-recovery.sudoers'):
             shutil.copy(ROOT / 'tools' / name, repo / 'tools')
         script = (ROOT / 'tools/install_wifi_recovery.sh').read_text()

@@ -9,15 +9,15 @@ import subprocess
 
 from common_log import append_log_line
 from common_nms import fetch_commands, ack_command
-from robot_control_recovery import RecoveryWorker
-from robot_control_heartbeat import BusyHeartbeat
-from robot_dispatch import dispatch
-from robot_handlers_av import get_av_streaming_flag
+from robot.network.control_recovery import RecoveryWorker
+from robot.network.control_heartbeat import BusyHeartbeat
+from robot.dispatch import dispatch
+from robot.handlers.av import get_av_streaming_flag
 from robot.mobility.handlers import (
     get_mobility_report_payload,
     mark_mobility_report_sent,
 )
-from robot_status_report import build_status_report
+from robot.status_report import build_status_report
 from tools import mechanical_workload as workload
 from config import (
     BASE_DIR,
@@ -94,7 +94,7 @@ def run_loop(heartbeat) -> None:
         status_report = build_status_report()
         status_report["mechanical_workload"] = workload.pending(scanner)
 
-        from robot_handlers_traffic import pending_records, acknowledge_records, quarantine_records
+        from robot.handlers.traffic import pending_records, acknowledge_records, quarantine_records
         traffic_records = pending_records(limit=20)
 
         ok, payload = fetch_commands(
@@ -115,7 +115,7 @@ def run_loop(heartbeat) -> None:
         workload.acknowledge(payload.get("workload_ack"))
         if "scan_channels_ttl_sec" in payload:
             try:
-                from monitor_minute import update_channels
+                from robot.network.monitor_minute import update_channels
                 update_channels(payload["scan_channels_ttl_sec"])
             except (ImportError, OSError, AttributeError, ValueError, TypeError) as exc:
                 log(f"Cannot update monitor frequencies: {exc}")

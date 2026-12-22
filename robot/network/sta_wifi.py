@@ -8,7 +8,7 @@ import subprocess
 from ax210_radio import RadioLease
 from tools.scanner_control_wifi import control_selection
 
-STATE = Path(__file__).resolve().parent / '.cache' / 'sta-ax210.json'
+STATE = Path(__file__).resolve().parents[2] / '.cache' / 'sta-ax210.json'
 RECOVERY = STATE.with_name('ax210-scan-recovery.json')
 MAC = re.compile(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', re.I)
 UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.I)

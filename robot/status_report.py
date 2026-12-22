@@ -159,7 +159,7 @@ def build_status_report() -> Dict[str, Any]:
             wifi_interfaces[role] = {"iface": "", "iface_mac": "", "connected": False,
                                      "driver": driver, "error": selection["error"]}
     # Preserve the existing single-interface field for older consumers.
-    from robot_sta_wifi import desired_state, ipv4_addresses
+    from robot.network.sta_wifi import desired_state, ipv4_addresses
     payload = wifi_interfaces['payload']
     if payload.get('iface'):
         try:

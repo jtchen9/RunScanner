@@ -2,19 +2,19 @@
 from typing import Any, Dict, Tuple
 
 from common_nms import parse_args_json
-from robot_handlers_scan import (
+from robot.handlers.scan import (
     exec_scan_start,
     exec_scan_stop,
     exec_scan_once,
 )
-from robot_handlers_av import (
+from robot.handlers.av import (
     exec_av_stream_start,
     exec_av_stream_stop,
     exec_audio_play,
     exec_audio_stop,
     exec_tts_say,
 )
-from robot_handlers_voice import (
+from robot.handlers.voice import (
     exec_voice_start_local,
     exec_voice_stop_local,
     exec_voice_mode_set_local,
@@ -48,7 +48,7 @@ def dispatch(
         category, action = "sta", "sta.shutdown"
 
     if category == "sta" and action in ("sta.ap.associate", "sta.ap.disassociate"):
-        from robot_sta_wifi import execute
+        from robot.network.sta_wifi import execute
         return execute(action, cmd_fields.get("args_json"))
 
     if category == "sta":
@@ -93,7 +93,7 @@ def dispatch(
         return "error", f"unsupported category={category}"
 
     if action in ("traffic.session.start", "traffic.session.stop"):
-        from robot_handlers_traffic import start_session, stop_session
+        from robot.handlers.traffic import start_session, stop_session
         if action == "traffic.session.start":
             ok, detail = start_session(scanner, args, cmd_fields.get("traffic_execution_id") or cmd_fields.get("cmd_id", ""))
         else:
@@ -102,13 +102,13 @@ def dispatch(
 
     if category == "health":
         if action == "health.check.static":
-            from robot_health_check import check_static
+            from robot.health_check import check_static
             return check_static(args)
         if action == "health.check.ax210_profiles":
-            from robot_health_check import check_ax210_profiles
+            from robot.health_check import check_ax210_profiles
             return check_ax210_profiles(args)
         if action == "health.check.cameras":
-            from robot_health_check import check_cameras
+            from robot.health_check import check_cameras
             return check_cameras(args)
         return "error", f"unknown health action: {action}"
 

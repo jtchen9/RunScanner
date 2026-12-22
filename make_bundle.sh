@@ -31,21 +31,7 @@ TOP_LEVEL_FILES=(
   parse_iw.py
   register.py
   register_until_ok.sh
-  robot_agent.py
-  robot_control_recovery.py
-  robot_control_heartbeat.py
-  robot_network_recovery.py
-  robot_status_report.py
-  robot_dispatch.py
-  robot_handlers_av.py
-  robot_handlers_traffic.py
-  robot_health_check.py
-  robot_sta_wifi.py
   ax210_radio.py
-  monitor_minute.py
-  robot_handlers_scan.py
-  robot_handlers_voice.py
-  robot_uploader.py
   scan_wifi.sh
   uploader.py
 )
@@ -182,7 +168,10 @@ SUDOERS_DST="/etc/sudoers.d/scanner-agent"
 # Refuse to clean a Git checkout or a robot without its own calibration.
 [[ ! -e "\${BASE_DIR}/.git" ]] || { echo "Git checkout: use git pull instead"; exit 1; }
 [[ -s "\${BASE_DIR}/robot_mobility_calibration.json" ]] || { echo "Missing fleet registry"; exit 1; }
-for f in TestGyro/robot_mobility_preflight.py robot/__init__.py robot/mobility/{__init__,handlers,motion,motor_driver,calibration_registry,vl53l1x,location_capture,snapshot_capture,apriltag_snapshot_pose}.py; do
+for f in robot/{agent,dispatch,uploader,status_report,health_check}.py \
+         robot/handlers/{__init__,scan,av,voice,traffic}.py \
+         robot/network/{__init__,control_heartbeat,control_recovery,wifi_recovery,sta_wifi,monitor_minute}.py \
+         TestGyro/robot_mobility_preflight.py robot/__init__.py robot/mobility/{__init__,handlers,motion,motor_driver,calibration_registry,vl53l1x,location_capture,snapshot_capture,apriltag_snapshot_pose}.py; do
   [[ -s "\${BUNDLE_DIR}/\$f" ]] || exit 1
 done
 

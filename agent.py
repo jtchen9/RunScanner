@@ -10,7 +10,7 @@ for p in (str(BASE_DIR), str(VOICE_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from robot_agent import main
+from robot.agent import main
 
 
 if __name__ == "__main__":

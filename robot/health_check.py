@@ -82,7 +82,7 @@ def check_static(args):
                                  capture_output=True, text=True, timeout=5)
         if service.stdout.strip() not in ("inactive", "failed"):
             return finish(False, "AV active or ownership unknown")
-        script = Path(__file__).resolve().parent / "TestGyro" / "robot_mobility_preflight.py"
+        script = Path(__file__).resolve().parents[1] / "TestGyro" / "robot_mobility_preflight.py"
         with tempfile.TemporaryDirectory(prefix="static_health_") as directory:
             cp = subprocess.run([sys.executable, str(script), "--static-only",
                                  "--output-dir", directory], stdin=subprocess.DEVNULL,
@@ -103,7 +103,7 @@ def check_static(args):
 def check_ax210_profiles(args):
     """Confirm the experiment's saved Wi-Fi profiles without changing the radio."""
     import math
-    from robot_sta_wifi import ax210_interface, require_ax210_profile
+    from robot.network.sta_wifi import ax210_interface, require_ax210_profile
 
     result = {"schema": "ax210_profile_health_v1", "request_id": args.get("request_id", "")}
     profile = None

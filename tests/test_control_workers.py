@@ -7,8 +7,8 @@ import time
 import unittest
 from unittest.mock import Mock
 
-from robot_control_recovery import RecoveryWorker
-from robot_control_heartbeat import BusyHeartbeat
+from robot.network.control_recovery import RecoveryWorker
+from robot.network.control_heartbeat import BusyHeartbeat
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,10 +86,10 @@ class WorkerTests(unittest.TestCase):
 
     def test_startup_starts_and_reaps_recovery_and_runtime_has_no_second_owner(self):
         shell = (ROOT/'register_until_ok.sh').read_text()
-        self.assertLess(shell.index('robot_control_recovery.py &'), shell.index('while true; do'))
+        self.assertLess(shell.index('robot/network/control_recovery.py &'), shell.index('while true; do'))
         self.assertIn('trap stop_control_recovery EXIT', shell)
         self.assertIn('wait "$CONTROL_RECOVERY_PID"', shell)
-        agent = (ROOT/'robot_agent.py').read_text()
+        agent = (ROOT/'robot/agent.py').read_text()
         self.assertNotIn('NetworkRecovery(', agent)
         self.assertNotIn('recovery.nms_ok()', agent)
         tree = ast.parse(agent)

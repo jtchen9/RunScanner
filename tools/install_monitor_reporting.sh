@@ -46,7 +46,7 @@ TimeoutStopSec=120
 KillMode=mixed
 UNIT
 printf 'monitor\n' > /etc/scanner/scan-mode
-/usr/bin/python3 -c 'from monitor_minute import directories; directories()'
+/usr/bin/python3 -c 'from robot.network.monitor_minute import directories; directories()'
 /usr/bin/bash tools/install_scan_shutdown.sh
 echo "Installed monitor reporting. Backup: $backup"
 echo 'No scanner worker started/restarted. Restart scanner-agent and scanner-uploader; use scan.once for the pilot, scan.start for periodic surveys.'

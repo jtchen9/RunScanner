@@ -7,10 +7,15 @@ Only the configured control device is eligible for recovery.
 import fcntl
 from pathlib import Path
 import signal
+import sys
 import threading
 
+# register_until_ok.sh launches this file directly before agent.py starts.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from config import get_nms_base
-from robot_network_recovery import NetworkRecovery, wifi_state
+from robot.network.wifi_recovery import NetworkRecovery, wifi_state
 
 LOCK = Path('/run/scanner-agent/control-recovery.lock')
 

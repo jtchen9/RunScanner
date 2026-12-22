@@ -3,7 +3,7 @@ import signal
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from monitor_minute import main, interrupt
+from robot.network.monitor_minute import main, interrupt
 
 if __name__ == '__main__':
     for sig in (signal.SIGTERM, signal.SIGINT):

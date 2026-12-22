@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import robot_status_report as status
+import robot.status_report as status
 from tools import scanner_control_wifi as selector
 
 

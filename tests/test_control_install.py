@@ -76,9 +76,10 @@ sys.exit(1)
             source=(ROOT/'register_until_ok.sh').read_text().replace('/opt/_RunScanner',str(root))
             source=source.replace('PY="/usr/bin/python3"',f'PY="{sys.executable}"')
             (root/'register_until_ok.sh').write_text(source)
-            (root/'robot_control_recovery.py').write_text('''import os,time
+            (root/'robot/network').mkdir(parents=True)
+            (root/'robot/network/control_recovery.py').write_text('''import os,time
 from pathlib import Path
-Path(__file__).with_name('worker-pid').write_text(str(os.getpid()))
+(Path(__file__).parents[2]/'worker-pid').write_text(str(os.getpid()))
 while True:time.sleep(.05)
 ''')
             (root/'register.py').write_text('''import time

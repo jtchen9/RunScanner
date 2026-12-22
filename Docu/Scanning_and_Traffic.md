@@ -40,7 +40,7 @@ state change and check its result. Use the NMS site policy for allowed actions.
    boot-time poller link; disabling the link does not stop an active scan.
 
 The minute producer targets 60-second starts without catch-up bursts.
-monitor_minute.py uses recent channel data in /run/scanner-agent/scan-channels.json
+robot/network/monitor_minute.py uses recent channel data in /run/scanner-agent/scan-channels.json
 and falls back by band to 2412, 5200 and 6115 MHz. Dwell is normally three
 seconds per selected profile. The report is a sample, not a full minute of capture.
 For a standalone diagnostic review CONFIG in tools/scan_ax210_monitor.py

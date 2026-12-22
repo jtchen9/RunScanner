@@ -50,7 +50,7 @@ def exec_scan_stop() -> Tuple[bool, str]:
 def exec_scan_once() -> Tuple[bool, str]:
     """Run one scan immediately (does not rely on systemd service)."""
     try:
-        from monitor_minute import enabled
+        from robot.network.monitor_minute import enabled
         cp = subprocess.run(
             ["/usr/bin/bash", SCAN_SCRIPT, "once"],
             check=False,
