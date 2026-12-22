@@ -250,15 +250,15 @@
       "buck_voltage_v": 9.0,
       "bump_crossing": {
         "negative_y": {
-          "command_distance_m": 2.0,
-          "gz_bias": -0.282442748091603
+          "command_distance_m": 2.15,
+          "gz_bias": -0.2603717225356787
         },
         "positive_y": {
-          "command_distance_m": 2.0,
-          "gz_bias": -0.282442748091603
+          "command_distance_m": 2.15,
+          "gz_bias": -0.2603717225356787
         }
       },
-      "calibrated_at_utc": "2026-10-16T13:00:58.443464+00:00",
+      "calibrated_at_utc": "2026-12-22T11:21:47.796510+00:00",
       "distance_model": {
         "actual_a": 0.8599309504467912,
         "actual_b": 0.06745938261575957,
@@ -271,20 +271,20 @@
             "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
-            "seconds_per_meter": 5.894362564778841
+            "seconds_per_meter": 5.3097345132743365
           },
           "positive_y": {
             "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
-            "seconds_per_meter": 5.975477645945522
+            "seconds_per_meter": 5.333333333333333
           }
         },
         "forward": {
           "left_speed": 33,
           "minimum_distance_m": 0.1,
           "right_speed": 30,
-          "seconds_per_meter": 8.314813575422068
+          "seconds_per_meter": 7.346938775510203
         },
         "heading_hold": {
           "deadband_deg": 2.0,
@@ -294,12 +294,12 @@
         "model": "balanced_timed_v2",
         "travel_heading_offset_deg": 0.8872724074217615,
         "turning": {
-          "ccw_stop_margin_deg": 1.5,
-          "cw_stop_margin_deg": 2.2,
+          "ccw_stop_margin_deg": 1.1,
+          "cw_stop_margin_deg": 1.6,
           "speed": 30
         }
       },
-      "gz_bias": -0.282442748091603,
+      "gz_bias": -0.2603717225356787,
       "move_startup": {
         "forward": {
           "left_kick_speed": 35,
@@ -362,8 +362,8 @@
       },
       "source": "/opt/_RunScanner/TestGyro/calibration/drivetrain_v2_result.json",
       "turning": {
-        "ccw_stop_margin_deg": 1.5,
-        "cw_stop_margin_deg": 2.2
+        "ccw_stop_margin_deg": 1.1,
+        "cw_stop_margin_deg": 1.6
       }
     },
     "twin-scout-delta": {
