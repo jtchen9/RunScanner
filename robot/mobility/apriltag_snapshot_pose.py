@@ -9,6 +9,9 @@ import cv2
 import numpy as np
 from pupil_apriltags import Detector
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from config import (
     get_apriltag_camera_profile,
     apply_apriltag_calibration,

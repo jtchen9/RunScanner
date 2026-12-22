@@ -147,7 +147,7 @@ def _trimmed_mean(values: Sequence[float], fraction: float) -> float:
 
 
 def _measure_stationary_bias() -> Tuple[float, float, int]:
-    import robot_mobility_motion as motion
+    import robot.mobility.motion as motion
 
     ok, imu, detail = motion._imu_begin()
     if not ok:
@@ -199,7 +199,7 @@ def _keep_measurement() -> bool:
 
 
 def _execute_move(gz_bias: float, cmd_a: float, cmd_b: float) -> Tuple[bool, str]:
-    import robot_mobility_motion as motion
+    import robot.mobility.motion as motion
 
     motor_distance = max(0.0, cmd_a * TEST_DISTANCE_M + cmd_b)
     return motion._run_move(

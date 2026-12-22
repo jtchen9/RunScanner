@@ -6,11 +6,11 @@ from collections import deque
 from dataclasses import replace
 from typing import Deque, NamedTuple, Optional, Tuple
 
-from TestGyro.DFRobot_RaspberryPi_DC_Motor import DFRobot_DC_Motor_IIC
+from robot.mobility.motor_driver import DFRobot_DC_Motor_IIC
 from icm20948 import ICM20948
 from smbus2 import SMBus as GyroSMBus
-from robot_mobility_vl53l1x import check_blocked
-from robot_mobility_calibration_registry import (
+from robot.mobility.vl53l1x import check_blocked
+from robot.mobility.calibration_registry import (
     MobilityCalibrationSnapshot,
     load_mobility_calibration,
 )

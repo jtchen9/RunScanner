@@ -28,8 +28,8 @@ ROBOT_ROOT = SCRIPT_DIR.parent
 if str(ROBOT_ROOT) not in sys.path:
     sys.path.insert(0, str(ROBOT_ROOT))
 
-import robot_mobility_motion as motion
-from robot_mobility_calibration_registry import (
+import robot.mobility.motion as motion
+from robot.mobility.calibration_registry import (
     DRIVETRAIN_MODEL_BALANCED_TIMED_V2,
     MobilityCalibrationSnapshot,
     load_mobility_calibration,

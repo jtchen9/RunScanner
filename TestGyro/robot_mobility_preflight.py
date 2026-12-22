@@ -26,15 +26,15 @@ ROBOT_ROOT = SCRIPT_DIR.parent
 if str(ROBOT_ROOT) not in sys.path:
     sys.path.insert(0, str(ROBOT_ROOT))
 
-import robot_mobility_motion as motion
-from robot_mobility_calibration_registry import (
+import robot.mobility.motion as motion
+from robot.mobility.calibration_registry import (
     MobilityCalibrationSnapshot,
     load_mobility_calibration,
 )
 
 
 SCANNER_NAME_PATH = ROBOT_ROOT / "scanner_name.txt"
-LOCATION_CAPTURE_SCRIPT = ROBOT_ROOT / "robot_mobility_location_capture.py"
+LOCATION_CAPTURE_SCRIPT = ROBOT_ROOT / "robot/mobility/location_capture.py"
 DEFAULT_OUTPUT_DIR = SCRIPT_DIR / "preflight"
 
 GYRO_MEASURE_SEC = 5.0

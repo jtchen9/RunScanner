@@ -8,7 +8,7 @@ from typing import Dict, Any, Tuple, Optional
 import requests
 from control_http import shared_request as control_request
 from config import get_ax210_iface
-MOBILITY_CAPTURE_SCRIPT = "/opt/_RunScanner/robot_mobility_location_capture.py"
+MOBILITY_CAPTURE_SCRIPT = str(Path(__file__).resolve().parent / "robot/mobility/location_capture.py")
 
 
 def registration_location_required(nms_base: str, timeout: float) -> bool:
@@ -34,7 +34,7 @@ def get_registration_mobility_report() -> Optional[Dict[str, Any]]:
     Return robot mobility report for registration if this device supports it.
 
     Robot:
-      /opt/_RunScanner/robot_mobility_location_capture.py exists
+      /opt/_RunScanner/robot/mobility/location_capture.py exists
       -> run it and return JSON result
 
     Non-mobile device / AP:

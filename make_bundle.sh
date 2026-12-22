@@ -38,16 +38,9 @@ TOP_LEVEL_FILES=(
   robot_status_report.py
   robot_dispatch.py
   robot_handlers_av.py
-  robot_handlers_mobility.py
   robot_handlers_traffic.py
   robot_health_check.py
   robot_sta_wifi.py
-  robot_mobility_motion.py
-  robot_mobility_calibration_registry.py
-  robot_mobility_vl53l1x.py
-  robot_mobility_location_capture.py
-  robot_mobility_snapshot_capture.py
-  robot_mobility_apriltag_snapshot_pose.py
   ax210_radio.py
   monitor_minute.py
   robot_handlers_scan.py
@@ -58,6 +51,7 @@ TOP_LEVEL_FILES=(
 )
 
 REQUIRED_DIRS=(
+  robot
   ax210_monitor
   tools
   autostart
@@ -148,7 +142,7 @@ done
 # ------------------------------------------------------------
 # Ship only production dependencies from TestGyro, never calibration results.
 mkdir -p "${BUNDLE_DIR}/TestGyro"
-cp TestGyro/{DFRobot_RaspberryPi_DC_Motor,robot_mobility_preflight}.py "${BUNDLE_DIR}/TestGyro/"
+cp TestGyro/robot_mobility_preflight.py "${BUNDLE_DIR}/TestGyro/"
 
 # Build install.sh from the same source lists
 # ------------------------------------------------------------
@@ -188,8 +182,8 @@ SUDOERS_DST="/etc/sudoers.d/scanner-agent"
 # Refuse to clean a Git checkout or a robot without its own calibration.
 [[ ! -e "\${BASE_DIR}/.git" ]] || { echo "Git checkout: use git pull instead"; exit 1; }
 [[ -s "\${BASE_DIR}/robot_mobility_calibration.json" ]] || { echo "Missing fleet registry"; exit 1; }
-for f in DFRobot_RaspberryPi_DC_Motor.py robot_mobility_preflight.py; do
-  [[ -s "\${BUNDLE_DIR}/TestGyro/\$f" ]] || exit 1
+for f in TestGyro/robot_mobility_preflight.py robot/__init__.py robot/mobility/{__init__,handlers,motion,motor_driver,calibration_registry,vl53l1x,location_capture,snapshot_capture,apriltag_snapshot_pose}.py; do
+  [[ -s "\${BUNDLE_DIR}/\$f" ]] || exit 1
 done
 
 TOP_LEVEL_FILES=(

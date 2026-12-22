@@ -37,7 +37,7 @@ def run_move_calibration(distance_m: float,
                          rep: str = "",
                          move_profile: str = "default") -> dict:
 
-    from robot_mobility_motion import move_forward, move_backward
+    from robot.mobility.motion import move_forward, move_backward
 
     if distance_m == 0:
         return {
@@ -136,7 +136,7 @@ def run_turn_calibration(angle_deg: float, trial: str = "", rep: str = "") -> di
       +angle = left turn
       -angle = right turn
 
-    Internal gyro convention in robot_mobility_motion.py:
+    Internal gyro convention in robot/mobility/motion.py:
       left turn produces negative measured_yaw_deg
       right turn produces positive measured_yaw_deg
 
@@ -145,7 +145,7 @@ def run_turn_calibration(angle_deg: float, trial: str = "", rep: str = "") -> di
     so that positive means left, negative means right.
     """
 
-    from robot_mobility_motion import turn_left, turn_right
+    from robot.mobility.motion import turn_left, turn_right
 
     if angle_deg == 0:
         return {

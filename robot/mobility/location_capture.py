@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 import json
+import sys
 import subprocess
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config import (
     CAMERA_ROLE_FRONT,
@@ -13,8 +17,8 @@ from config import (
 
 AV_SERVICE = "scanner-avstream.service"
 
-SNAPSHOT_SCRIPT = "/opt/_RunScanner/robot_mobility_snapshot_capture.py"
-APRILTAG_SCRIPT = "/opt/_RunScanner/robot_mobility_apriltag_snapshot_pose.py"
+SNAPSHOT_SCRIPT = str(Path(__file__).resolve().with_name("snapshot_capture.py"))
+APRILTAG_SCRIPT = str(Path(__file__).resolve().with_name("apriltag_snapshot_pose.py"))
 
 SYSTEMCTL = "/usr/bin/systemctl"
 SUDO = "/usr/bin/sudo"

@@ -10,9 +10,9 @@ MODULE_PATH = Path(__file__).with_name("robot_mobility_calibrate.py")
 
 
 def load_module():
-    motion = types.ModuleType("robot_mobility_motion")
+    motion = types.ModuleType("robot.mobility.motion")
     motion.MIN_MOVE_DISTANCE_M = 0.01
-    sys.modules["robot_mobility_motion"] = motion
+    sys.modules["robot.mobility.motion"] = motion
     spec = importlib.util.spec_from_file_location("calibration_under_test", MODULE_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None

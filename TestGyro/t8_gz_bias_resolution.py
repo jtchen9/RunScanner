@@ -169,7 +169,7 @@ def _execute_move(
 ) -> Tuple[bool, str]:
     # Import only for a real movement.  Pure analysis tests can import this
     # module without Raspberry Pi motor, IMU, or ToF dependencies.
-    import robot_mobility_motion as motion
+    import robot.mobility.motion as motion
 
     motor_distance = max(0.0, cmd_a * TEST_DISTANCE_M + cmd_b)
     return motion._run_move(

@@ -33,9 +33,9 @@ ROBOT_ROOT = SCRIPT_DIR.parent
 if str(ROBOT_ROOT) not in sys.path:
     sys.path.insert(0, str(ROBOT_ROOT))
 
-import robot_mobility_motion as motion
+import robot.mobility.motion as motion
 from config import MOTOR_MOVE_DISTANCE_MODEL
-from robot_mobility_calibration_registry import (
+from robot.mobility.calibration_registry import (
     DEFAULT_TURN_STOP_MARGIN_DEG,
     MAX_ABS_TURN_STOP_MARGIN_DEG,
     MobilityCalibrationSnapshot,

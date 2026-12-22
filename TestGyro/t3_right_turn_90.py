@@ -1,5 +1,9 @@
 from icm20948 import ICM20948
-from DFRobot_RaspberryPi_DC_Motor import DFRobot_DC_Motor_IIC
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from robot.mobility.motor_driver import DFRobot_DC_Motor_IIC
 import time
 
 # =========================
@@ -7,7 +11,7 @@ import time
 # =========================
 imu = ICM20948()
 
-# Match Delta's deployed robot_mobility_motion.py at 9.0 V.
+# Match Delta's deployed robot/mobility/motion.py at 9.0 V.
 gz_bias = 0.3
 
 # =========================

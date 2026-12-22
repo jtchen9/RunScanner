@@ -14,7 +14,7 @@ if str(ROBOT_ROOT) not in sys.path:
 from config import get_apriltag_camera_profile
 
 PYTHON = "/usr/bin/python3"
-SNAPSHOT_SCRIPT = str(ROBOT_ROOT / "robot_mobility_snapshot_capture.py")
+SNAPSHOT_SCRIPT = str(ROBOT_ROOT / "robot/mobility/snapshot_capture.py")
 POSE_SCRIPT = str(Path(__file__).resolve().with_name("robot_mobility_apriltag_calibration_pose.py"))
 
 def run_cmd(cmd, timeout=25):

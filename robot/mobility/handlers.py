@@ -9,18 +9,18 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
-from robot_mobility_motion import (
+from robot.mobility.motion import (
     move_forward,
     move_backward,
     turn_signed,
 )
-from robot_mobility_calibration_registry import (
+from robot.mobility.calibration_registry import (
     MobilityCalibrationError,
     load_mobility_calibration,
 )
 
 PYTHON = "/usr/bin/python3"
-LOCATION_CAPTURE_SCRIPT = "/opt/_RunScanner/robot_mobility_location_capture.py"
+LOCATION_CAPTURE_SCRIPT = str(Path(__file__).resolve().with_name("location_capture.py"))
 
 STATE_PATH = Path("/tmp/mobility_state.json")
 EVENT_LOG_PATH = Path("/tmp/mobility_event_log.jsonl")

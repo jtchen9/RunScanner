@@ -14,7 +14,11 @@ Positive is the current public turn_signed convention (physical left/CCW).
 
 import time
 
-from DFRobot_RaspberryPi_DC_Motor import DFRobot_DC_Motor_IIC
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from robot.mobility.motor_driver import DFRobot_DC_Motor_IIC
 from icm20948 import ICM20948
 
 
@@ -23,7 +27,7 @@ GZ_BIAS = 0.3
 BUS = 1
 ADDR = 0x10
 
-# Match deployed robot_mobility_motion.py.
+# Match deployed robot/mobility/motion.py.
 TURN_KICK_SPEED = 50
 TURN_CRUISE_SPEED = 40
 TURN_KICK_TIME_SEC = 0.3

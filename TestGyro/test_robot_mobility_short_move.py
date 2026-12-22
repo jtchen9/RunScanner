@@ -7,7 +7,7 @@ import types
 import unittest
 from pathlib import Path
 
-from robot_mobility_calibration_registry import (
+from robot.mobility.calibration_registry import (
     MobilityCalibrationSnapshot,
     load_mobility_calibration,
 )
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load_motion_module():
-    motor_module_name = "TestGyro.DFRobot_RaspberryPi_DC_Motor"
+    motor_module_name = "robot.mobility.motor_driver"
     motor_module = types.ModuleType(motor_module_name)
     motor_module.DFRobot_DC_Motor_IIC = object
     sys.modules[motor_module_name] = motor_module
@@ -26,13 +26,13 @@ def _load_motion_module():
     imu_module.ICM20948 = object
     sys.modules["icm20948"] = imu_module
 
-    tof_module = types.ModuleType("robot_mobility_vl53l1x")
+    tof_module = types.ModuleType("robot.mobility.vl53l1x")
     tof_module.check_blocked = lambda: False
-    sys.modules["robot_mobility_vl53l1x"] = tof_module
+    sys.modules["robot.mobility.vl53l1x"] = tof_module
 
     spec = importlib.util.spec_from_file_location(
         "robot_mobility_motion_short_move_test",
-        ROOT / "robot_mobility_motion.py",
+        ROOT / "robot/mobility/motion.py",
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -41,7 +41,7 @@ def _load_motion_module():
 
 
 def _load_wizard_module(motion_module):
-    sys.modules["robot_mobility_motion"] = motion_module
+    sys.modules["robot.mobility.motion"] = motion_module
     spec = importlib.util.spec_from_file_location(
         "robot_mobility_calibrate_short_move_test",
         ROOT / "TestGyro" / "robot_mobility_calibrate.py",

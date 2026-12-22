@@ -25,7 +25,7 @@ Fit raw points after measurements have been collected::
     python3 t7_forward_distance_calibration.py fit \
         --min-motor-distance-m 0.15
 
-The script deliberately calls robot_mobility_motion.move_forward() rather than
+The script deliberately calls robot.mobility.motion.move_forward() rather than
 duplicating its motor algorithm.  Thus kick timing, cruise timing, heading
 hold, ToF handling, motor mapping, and deployed constants remain identical.
 """
@@ -48,7 +48,7 @@ ROBOT_ROOT = SCRIPT_DIR.parent
 if str(ROBOT_ROOT) not in sys.path:
     sys.path.insert(0, str(ROBOT_ROOT))
 
-import robot_mobility_motion as motion
+import robot.mobility.motion as motion
 
 
 DEFAULT_CSV_PATH = SCRIPT_DIR / "distance_calibration.csv"

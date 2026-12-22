@@ -8,8 +8,8 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-REGISTRY_MODULE_PATH = PROJECT_ROOT / "robot_mobility_calibration_registry.py"
-MOTION_MODULE_PATH = PROJECT_ROOT / "robot_mobility_motion.py"
+REGISTRY_MODULE_PATH = PROJECT_ROOT / "robot/mobility/calibration_registry.py"
+MOTION_MODULE_PATH = PROJECT_ROOT / "robot/mobility/motion.py"
 REGISTRY_JSON_PATH = PROJECT_ROOT / "robot_mobility_calibration.json"
 
 
@@ -23,22 +23,19 @@ def _load(name, path):
 
 
 def _load_motion_with_hardware_stubs(registry_module):
-    sys.modules["robot_mobility_calibration_registry"] = registry_module
+    sys.modules["robot.mobility.calibration_registry"] = registry_module
 
-    testgyro = types.ModuleType("TestGyro")
-    testgyro.__path__ = []
-    motor_module = types.ModuleType("TestGyro.DFRobot_RaspberryPi_DC_Motor")
+    motor_module = types.ModuleType("robot.mobility.motor_driver")
     motor_module.DFRobot_DC_Motor_IIC = object
-    sys.modules["TestGyro"] = testgyro
-    sys.modules["TestGyro.DFRobot_RaspberryPi_DC_Motor"] = motor_module
+    sys.modules["robot.mobility.motor_driver"] = motor_module
 
     imu_module = types.ModuleType("icm20948")
     imu_module.ICM20948 = object
     sys.modules["icm20948"] = imu_module
 
-    tof_module = types.ModuleType("robot_mobility_vl53l1x")
+    tof_module = types.ModuleType("robot.mobility.vl53l1x")
     tof_module.check_blocked = lambda *_args, **_kwargs: (False, "test")
-    sys.modules["robot_mobility_vl53l1x"] = tof_module
+    sys.modules["robot.mobility.vl53l1x"] = tof_module
     return _load("motion_under_test", MOTION_MODULE_PATH)
 
 
@@ -92,7 +89,7 @@ class RegistryTests(unittest.TestCase):
 class MotionFailClosedTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = _load("robot_mobility_calibration_registry", REGISTRY_MODULE_PATH)
+        cls.registry = _load("robot.mobility.calibration_registry", REGISTRY_MODULE_PATH)
         cls.motion = _load_motion_with_hardware_stubs(cls.registry)
 
     def setUp(self):

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from robot_mobility_calibration_registry import load_mobility_calibration
+from robot.mobility.calibration_registry import load_mobility_calibration
 
 
 FALLBACK_MODEL = {"cmd_a": 1.1, "cmd_b": -0.07}

@@ -13,7 +13,7 @@ from robot_control_recovery import RecoveryWorker
 from robot_control_heartbeat import BusyHeartbeat
 from robot_dispatch import dispatch
 from robot_handlers_av import get_av_streaming_flag
-from robot_handlers_mobility import (
+from robot.mobility.handlers import (
     get_mobility_report_payload,
     mark_mobility_report_sent,
 )

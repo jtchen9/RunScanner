@@ -20,7 +20,7 @@ from robot_handlers_voice import (
     exec_voice_mode_set_local,
     exec_voice_script_set_local,
 )
-from robot_handlers_mobility import (
+from robot.mobility.handlers import (
     exec_mobility_turn,
     exec_mobility_turn_move_turn_forward,
     exec_mobility_turn_move_turn_backward,
@@ -185,7 +185,7 @@ def dispatch(
     # ===================
     if category == "mobility":
         from tools.mechanical_workload import command
-        from robot_handlers_mobility import inline_context
+        from robot.mobility.handlers import inline_context
         args = {k: v for k, v in args.items() if k not in ("_m2s_capture", "_m2s_token")}
         if cmd_fields.get("m2s_token"):
             args = dict(args, _m2s_token=cmd_fields["m2s_token"],

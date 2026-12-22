@@ -24,7 +24,7 @@ def check_cameras(args):
         state_path = Path("/tmp/mobility_state.json")
         if state_path.exists() and json.loads(state_path.read_text()).get("busy"):
             return unavailable("mobility busy; cameras not tested")
-        from robot_mobility_location_capture import AV_SERVICE, SNAPSHOT_SCRIPT, PYTHON
+        from robot.mobility.location_capture import AV_SERVICE, SNAPSHOT_SCRIPT, PYTHON
         from config import get_apriltag_camera_profile
         service = subprocess.run(["/usr/bin/systemctl", "is-active", AV_SERVICE],
                                  capture_output=True, text=True, timeout=5)
@@ -77,7 +77,7 @@ def check_static(args):
         state = Path("/tmp/mobility_state.json")
         if state.exists() and json.loads(state.read_text()).get("busy"):
             return finish(False, "mobility busy")
-        from robot_mobility_location_capture import AV_SERVICE
+        from robot.mobility.location_capture import AV_SERVICE
         service = subprocess.run(["/usr/bin/systemctl", "is-active", AV_SERVICE],
                                  capture_output=True, text=True, timeout=5)
         if service.stdout.strip() not in ("inactive", "failed"):

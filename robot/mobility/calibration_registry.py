@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
-ROBOT_ROOT = Path(__file__).resolve().parent
+ROBOT_ROOT = Path(__file__).resolve().parents[2]
 SCANNER_NAME_PATH = ROBOT_ROOT / "scanner_name.txt"
 REGISTRY_PATH = ROBOT_ROOT / "robot_mobility_calibration.json"
 DEFAULT_TURN_STOP_MARGIN_DEG = 5.5

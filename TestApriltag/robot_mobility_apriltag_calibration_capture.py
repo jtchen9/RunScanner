@@ -16,7 +16,7 @@ from config import get_apriltag_camera_profile
 
 AV_SERVICE = "scanner-avstream.service"
 
-SNAPSHOT_SCRIPT = str(ROBOT_ROOT / "robot_mobility_snapshot_capture.py")
+SNAPSHOT_SCRIPT = str(ROBOT_ROOT / "robot/mobility/snapshot_capture.py")
 CALIB_APRILTAG_SCRIPT = str(Path(__file__).resolve().with_name("robot_mobility_apriltag_calibration_pose.py"))
 
 SNAPSHOT_PATH = "/tmp/robot_mobility_snapshot.jpg"
