@@ -4,8 +4,8 @@
       "buck_voltage_v": 9.0,
       "bump_crossing": {
         "negative_y": {
-          "command_distance_m": 2.0,
-          "gz_bias": 0.407106243,
+          "command_distance_m": 2.15,
+          "gz_bias": 0.4045063982003909,
           "start": {
             "heading_deg": 270.0,
             "x": 9.06,
@@ -13,8 +13,8 @@
           }
         },
         "positive_y": {
-          "command_distance_m": 2.0,
-          "gz_bias": 0.407106243,
+          "command_distance_m": 2.15,
+          "gz_bias": 0.4045063982003909,
           "start": {
             "heading_deg": 90.0,
             "x": 9.06,
@@ -22,7 +22,7 @@
           }
         }
       },
-      "calibrated_at_utc": "2026-10-27T11:03:24.609791+00:00",
+      "calibrated_at_utc": "2026-12-22T10:32:32.084493+00:00",
       "distance_model": {
         "actual_a": 0.8759748172217708,
         "actual_b": 0.07116165718927703,
@@ -35,20 +35,20 @@
             "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
-            "seconds_per_meter": 6.088947954866271
+            "seconds_per_meter": 5.217391304347826
           },
           "positive_y": {
             "distance_m": 2.15,
             "left_speed": 40,
             "right_speed": 40,
-            "seconds_per_meter": 6.148352325157649
+            "seconds_per_meter": 5.217391304347826
           }
         },
         "forward": {
           "left_speed": 29,
           "minimum_distance_m": 0.1,
           "right_speed": 30,
-          "seconds_per_meter": 8.876142441248719
+          "seconds_per_meter": 7.860262008733624
         },
         "heading_hold": {
           "deadband_deg": 2.0,
@@ -58,12 +58,12 @@
         "model": "balanced_timed_v2",
         "travel_heading_offset_deg": 0.0,
         "turning": {
-          "ccw_stop_margin_deg": 3.02,
-          "cw_stop_margin_deg": 3.03,
+          "ccw_stop_margin_deg": 2.7,
+          "cw_stop_margin_deg": 2.7,
           "speed": 30
         }
       },
-      "gz_bias": 0.407106243,
+      "gz_bias": 0.4045063982003909,
       "move_startup": {
         "forward": {
           "left_kick_speed": 40,
@@ -119,8 +119,8 @@
       },
       "source": "/opt/_RunScanner/TestGyro/calibration/drivetrain_v2_result.json",
       "turning": {
-        "ccw_stop_margin_deg": 3.02,
-        "cw_stop_margin_deg": 3.03
+        "ccw_stop_margin_deg": 2.7,
+        "cw_stop_margin_deg": 2.7
       }
     },
     "twin-scout-bravo": {
