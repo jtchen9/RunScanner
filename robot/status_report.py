@@ -211,4 +211,16 @@ def get_iface_mac(iface: str) -> str:
         return p.read_text(encoding="utf-8").strip().lower()
     except Exception:
         return ""
-    
+
+def observe_status(scanner, slot, source):
+    """Time the real collection, including both role-resolved Wi-Fi reads."""
+    from uuid import uuid4
+    timing = dict(slot, report_id=uuid4().hex, scanner=scanner, source=source)
+    start = time.monotonic()
+    timing["started_epoch"] = time.time()
+    report = build_status_report()
+    timing["completed_epoch"] = time.time()
+    timing["elapsed_sec"] = time.monotonic() - start
+    report["status_timing"] = timing
+    timing["generated_epoch"] = time.time()
+    return report

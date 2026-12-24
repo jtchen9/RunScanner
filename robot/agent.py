@@ -17,7 +17,8 @@ from robot.mobility.handlers import (
     get_mobility_report_payload,
     mark_mobility_report_sent,
 )
-from robot.status_report import build_status_report
+from robot.status_report import observe_status
+from shared.timing import STATUS_PERIOD_SEC
 from tools import mechanical_workload as workload
 from config import (
     BASE_DIR,
@@ -30,7 +31,7 @@ REGISTER_PY = BASE_DIR / "register.py"
 LOG_PATH = BASE_DIR / "agent.log"
 
 # Runtime tuning
-POLL_INTERVAL_SEC = int(os.getenv("POLL_INTERVAL_SEC", "10"))
+POLL_INTERVAL_SEC = int(os.getenv("POLL_INTERVAL_SEC", str(STATUS_PERIOD_SEC)))
 POLL_LIMIT = int(os.getenv("POLL_LIMIT", "20"))
 HTTP_TIMEOUT_SEC = int(os.getenv("HTTP_TIMEOUT_SEC", "10"))
 REGISTER_RETRY_SEC = int(os.getenv("REGISTER_RETRY_SEC", "10"))
@@ -72,8 +73,8 @@ def run_register_once() -> None:
 def run_loop(heartbeat) -> None:
     log(f"agent started poll={POLL_INTERVAL_SEC}s limit={POLL_LIMIT}")
 
+    urgent = False
     while True:
-        cycle_started = time.monotonic()
         scanner = read_scanner_name()
         if not scanner:
             log("scanner_name.txt missing/empty; attempt registration")
@@ -91,8 +92,12 @@ def run_loop(heartbeat) -> None:
             continue
 
         mobility_report = get_mobility_report_payload()
-        status_report = build_status_report()
-        status_report["mechanical_workload"] = workload.pending(scanner)
+        slot = heartbeat.wait_for_poll(urgent=urgent and bool(mobility_report))
+        urgent = False
+        status_report = {}
+        if slot:
+            status_report = observe_status(scanner, slot, "poll")
+            status_report["mechanical_workload"] = workload.pending(scanner)
 
         from robot.handlers.traffic import pending_records, acknowledge_records, quarantine_records
         traffic_records = pending_records(limit=20)
@@ -109,7 +114,6 @@ def run_loop(heartbeat) -> None:
         )
         if not ok:
             log(f"poll fail scanner={scanner} via={nms_base} {payload}")
-            time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
             continue
 
         workload.acknowledge(payload.get("workload_ack"))
@@ -134,7 +138,6 @@ def run_loop(heartbeat) -> None:
 
         cmds = payload.get("commands") or []
         if not cmds:
-            time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
             continue
 
         # Keep execution serial. The heartbeat endpoint cannot dequeue commands
@@ -206,7 +209,7 @@ def run_loop(heartbeat) -> None:
                         ts_func=local_ts,
                         log_func=log,
                     )
-        time.sleep(max(0, POLL_INTERVAL_SEC - (time.monotonic() - cycle_started)))
+        urgent = True  # Allow one immediate mobility result poll, even off-grid.
 
 
 def main() -> None:

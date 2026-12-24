@@ -13,7 +13,7 @@ import ast
 from pathlib import Path
 for name in ('shared/control_http.py', 'robot/network/control_recovery.py', 'robot/network/control_heartbeat.py',
              'robot/agent.py', 'robot/network/wifi_recovery.py', 'config.py', 'shared/registration.py',
-             'shared/nms.py', 'robot/uploader.py', 'robot/dispatch.py', 'robot/handlers/av.py',
+             'shared/timing.py', 'shared/nms.py', 'robot/uploader.py', 'robot/dispatch.py', 'robot/handlers/av.py',
              'robot/mobility/handlers.py', 'shared/bundle_manager.py'):
     ast.parse(Path(name).read_text(), filename=name)
 PY

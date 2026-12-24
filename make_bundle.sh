@@ -164,7 +164,7 @@ SUDOERS_DST="/etc/sudoers.d/scanner-agent"
 # Refuse to clean a Git checkout or a robot without its own calibration.
 [[ ! -e "\${BASE_DIR}/.git" ]] || { echo "Git checkout: use git pull instead"; exit 1; }
 [[ -s "\${BASE_DIR}/robot_mobility_calibration.json" ]] || { echo "Missing fleet registry"; exit 1; }
-for f in shared/{__init__,bundle_manager,control_http,log,nms,registration}.py \
+for f in shared/{__init__,bundle_manager,control_http,log,nms,registration,timing}.py \
          robot/{agent,dispatch,uploader,status_report,health_check}.py \
          robot/handlers/{__init__,scan,av,voice,traffic}.py \
          robot/network/{__init__,control_heartbeat,control_recovery,wifi_recovery,sta_wifi,monitor_minute}.py \

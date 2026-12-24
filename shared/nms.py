@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import time
 from typing import Any, Dict, Tuple, Callable, Optional
 
 import requests
@@ -38,6 +39,8 @@ def fetch_commands(
     }
 
     try:
+        if status_report and isinstance(status_report.get("status_timing"), dict):
+            status_report["status_timing"]["send_attempt_epoch"] = time.time()
         r = control_request('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200:
             return False, {"error": f"http {r.status_code}", "text": r.text[:200]}
