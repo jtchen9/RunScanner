@@ -141,6 +141,8 @@ def collect(scheduled_epoch=None, config=None, *, inline=False, slot=None):
     if inline:
         # No pending file: the independent uploader must never race the pose decision.
         report['capture_interval_sec'] = 0
+        report['trigger'] = 'move2scan'
+        report['generated_epoch'] = time.time()
         print('M2S:' + json.dumps(report, separators=(',', ':'), allow_nan=False), flush=True)
     else:
         report['generated_epoch'] = time.time()

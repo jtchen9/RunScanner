@@ -41,6 +41,11 @@ def fetch_commands(
     try:
         if status_report and isinstance(status_report.get("status_timing"), dict):
             status_report["status_timing"]["send_attempt_epoch"] = time.time()
+        sample = mobility_report.get("move2scan") if isinstance(mobility_report, dict) else None
+        if isinstance(sample, dict):
+            # Per attempt only: do not mutate the pending observation on retry.
+            body["mobility_report"] = {**mobility_report,
+                "move2scan": {**sample, "send_attempt_epoch": time.time()}}
         r = control_request('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200:
             return False, {"error": f"http {r.status_code}", "text": r.text[:200]}

@@ -332,8 +332,14 @@ def _finalize_with_location(movement=None) -> Tuple[bool, str]:
     # A location-only retry echoes the token but does not rescan.
     args = getattr(_inline, "args", {})
     if args.get("_m2s_capture"):
-        from tools.move2scan import capture
-        _inline.result = capture()
+        stopped = time.time()
+        try:
+            from tools.move2scan import capture
+            _inline.result = capture()
+        except Exception as exc:
+            # Even a missing scan dependency must leave the pose path usable.
+            _inline.result = dict(motion_finished_epoch=stopped, status="failed",
+                                  detail=f"{type(exc).__name__}: {exc}"[:200])
         _inline.result["camera_requested_epoch"] = time.time()
     ok_loc, loc_data = _run_location_capture()
     if movement is not None and isinstance(loc_data, dict):
