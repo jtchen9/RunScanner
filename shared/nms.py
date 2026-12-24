@@ -32,6 +32,7 @@ def fetch_commands(
 
     body: Dict[str, Any] = {
         "limit": poll_limit,
+        "traffic_timing_v1": True,
         "av_streaming": av_streaming,
         "status_report": status_report,
         "mobility_report": mobility_report,
@@ -46,6 +47,11 @@ def fetch_commands(
             # Per attempt only: do not mutate the pending observation on retry.
             body["mobility_report"] = {**mobility_report,
                 "move2scan": {**sample, "send_attempt_epoch": time.time()}}
+        if traffic_records:
+            stamp = time.time()
+            body["traffic_records"] = [
+                {**r, "traffic_timing": {**r.get("traffic_timing", {}), "send_attempt_epoch": stamp}}
+                for r in traffic_records]
         r = control_request('POST', url, json=body, timeout=http_timeout_sec)
         if r.status_code != 200:
             return False, {"error": f"http {r.status_code}", "text": r.text[:200]}

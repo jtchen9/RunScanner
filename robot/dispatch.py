@@ -95,7 +95,12 @@ def dispatch(
     if action in ("traffic.session.start", "traffic.session.stop"):
         from robot.handlers.traffic import start_session, stop_session
         if action == "traffic.session.start":
-            ok, detail = start_session(scanner, args, cmd_fields.get("traffic_execution_id") or cmd_fields.get("cmd_id", ""))
+            execution = cmd_fields.get("traffic_execution_id") or cmd_fields.get("cmd_id", "")
+            ok, detail = start_session(scanner, args, execution,
+                                       target=cmd_fields.get("traffic_target_epoch"),
+                                       grace=cmd_fields.get("traffic_grace_sec", 2),
+                                       validation=cmd_fields.get("udp_validation") == "1",
+                                       nms_base=nms_base)
         else:
             ok, detail = stop_session(scanner, args)
         return ("ok" if ok else "error"), detail

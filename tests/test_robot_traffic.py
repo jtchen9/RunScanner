@@ -50,6 +50,59 @@ class TrafficTests(unittest.TestCase):
         self.fail('no completed result')
     def fake_prepare(self, body):
         return ([sys.executable, '-c', body], {'duration_sec': 1, 'wifi_start': {'iface': 'ax210'}, 'reverse': True})
+    def test_absolute_launch_nonblocking_and_no_early_process(self):
+        prepared = self.fake_prepare('print("{}")')
+        prepared[1]['wifi_start']['assoc_bssid'] = '00:11:22:33:44:55'
+        target = time.time() + .38
+        with patch.object(m, '_prepare', return_value=prepared), patch.object(m, '_authorized', return_value=True):
+            self.assertTrue(m.start_session('alpha', ARGS, 'timed', target=target)[0])
+            self.assertLess(time.time(), target)
+            self.assertFalse(m.pending_records())
+            self.assertTrue(m.start_session('alpha', ARGS, 'timed', target=target)[0])
+            result = self.wait_result()
+        timing = result['traffic_timing']
+        self.assertEqual(result['status'], 'ok')
+        self.assertGreaterEqual(timing['spawn_requested_epoch'], target)
+        self.assertGreaterEqual(timing['process_completed_epoch'], timing['process_started_epoch'])
+        self.assertEqual(len([r for r in m.pending_records() if r['kind']=='event']), 1)
+
+    def test_revoked_before_launch_and_radio_busy(self):
+        prepared = self.fake_prepare('print("{}")')
+        prepared[1]['wifi_start']['assoc_bssid'] = '00:11:22:33:44:55'
+        with patch.object(m, '_prepare', return_value=prepared), patch.object(m, '_authorized', return_value=False), patch.object(m.subprocess, 'Popen') as child:
+            m.start_session('alpha', ARGS, 'revoked', target=time.time()+.2)
+            self.assertEqual(self.wait_result()['traffic_timing']['state'], 'cancelled')
+            m.acknowledge_records([r['record_id'] for r in m.pending_records()])
+            with ax210_radio.RadioLease('scan'):
+                m.start_session('alpha', ARGS, 'busy', target=time.time()+.05, grace=.05)
+                self.assertEqual(self.wait_result()['traffic_timing']['state'], 'missed')
+            child.assert_not_called()
+
+    def test_cancel_armed_and_expired(self):
+        with patch.object(m.subprocess, 'Popen') as child:
+            m.start_session('alpha', ARGS, 'cancel', target=time.time()+15)
+            self.assertTrue(m.stop_session('alpha', ARGS)[0])
+            result = self.wait_result()
+            self.assertEqual(result['traffic_timing']['state'], 'cancelled')
+            m.acknowledge_records([r['record_id'] for r in m.pending_records()])
+            m.start_session('alpha', ARGS, 'late', target=time.time()-5)
+            self.assertEqual(self.wait_result()['traffic_timing']['state'], 'missed')
+            child.assert_not_called()
+
+    def test_udp_receiver_options_and_partial_tail(self):
+        addresses = json.dumps([{'addr_info':[dict(family='inet', scope='global', local='192.0.2.3')]}])
+        with patch.object(m.subprocess, 'check_output', return_value=addresses):
+            for up in (True, False):
+                cmd, _ = m._prepare(dict(ARGS, reverse=up, _validation=True))
+                self.assertEqual(cmd[cmd.index('-i')+1], '60' if up else '10')
+                self.assertEqual('--get-server-output' in cmd, up)
+                self.assertEqual('-R' in cmd, not up)
+                tail = dict(start=60, end=61.25, bytes=1200, lost_packets=1, jitter_ms=.7)
+                raw = {'intervals':[{'sum':tail}]}
+                ev = m._interval_evidence({'server_output_json':raw} if up else raw, up)
+                self.assertEqual(ev['intervals'], [tail])
+        self.assertFalse(m._interval_evidence({}, True)['available'])
+
     def test_directions_and_ax210_binding(self):
         addresses = json.dumps([{'addr_info': [{'family': 'inet', 'scope': 'global', 'local': '192.0.2.3'}]}])
         with patch.object(m.subprocess, 'check_output', return_value=addresses):

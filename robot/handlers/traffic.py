@@ -1,9 +1,10 @@
-"""Robot iperf3 client execution. NMS integration is a separate patch.
+"""Robot iperf3 client execution with optional absolute launch targets.
 
 Script reverse=True continues to mean robot upload. The iperf3 -R flag
 therefore has the opposite value. Raw iperf3 JSON is never rewritten.
 Pending records are durable; an HTTP success alone must not delete them.
 """
+import math
 import hashlib
 import json
 import os
@@ -23,6 +24,51 @@ AC_TO_TOS = {"vo": 184, "vi": 136, "be": 0, "bk": 32}
 _LOCK = threading.RLock()
 _RUNNING = {}
 RADIO_WAIT_SECONDS = 45
+PREPARE_AHEAD_SEC = 0.6
+AUTHORIZE_AHEAD_SEC = 0.15
+
+
+def _authorized(base, scanner, execution):
+    from shared.control_http import request
+    with request('GET', f"{base.rstrip('/')}/traffic/_launch/{scanner}/{execution}",
+                 timeout=(.5, .6)) as response:
+        response.raise_for_status()
+        return response.json().get("allowed") is True
+
+
+def _wait_until(target, cancel, deadline):
+    while not cancel.is_set():
+        left = target - time.time()
+        if left <= 0:
+            return True
+        if time.monotonic() >= deadline:
+            raise TimeoutError("clock moved backwards before traffic launch")
+        cancel.wait(min(left, .25))
+    return False
+
+
+def _interval_evidence(raw, upload):
+    """Receiver intervals are session-relative. Never invent an epoch origin."""
+    source = raw.get("server_output_json") if upload else raw
+    source = source if isinstance(source, dict) else {}
+    rows = []
+    for interval in source.get("intervals") or []:
+        if not isinstance(interval, dict):
+            continue
+        receiver = interval.get("sum") or next(iter(interval.get("streams") or []), {})
+        if not isinstance(receiver, dict) or receiver.get("sender") is True:
+            continue
+        if not all(k in receiver for k in ("start", "end", "bytes")):
+            continue
+        rows.append({k: receiver[k] for k in ("start", "end", "seconds", "bytes",
+                     "packets", "lost_packets", "lost_percent", "jitter_ms", "omitted")
+                     if k in receiver})
+    start = source.get("start") or {}
+    return {"receiver": "server" if upload else "robot",
+            "interval_basis": "session_relative_seconds",
+            "receiver_timestamp_epoch": (start.get("timestamp") or {}).get("timesecs"),
+            "first_relative_sec": rows[0].get("start") if rows else None,
+            "intervals": rows, "available": bool(rows)}
 
 
 def _write(path, value):
@@ -46,7 +92,7 @@ def _record(kind, payload):
 
 
 def pending_records(limit=20):
-    """For the next integration patch: read without consuming records."""
+    """Read without consuming records."""
     records = []
     with _LOCK:
         for path in sorted((Path(TRAFFIC_STATE_DIR) / "pending").glob("*.json")):
@@ -115,6 +161,11 @@ def _prepare(args):
            if a.get("family") == "inet" and a.get("scope") == "global"]
     if not ips:
         raise ValueError("AX210 has no IPv4 address")
+    if args.get("_timed"):
+        from robot.network.sta_wifi import desired_state
+        expected = desired_state().get("bssid")
+        if expected and str(wifi.get("assoc_bssid") or "").lower() != expected.lower():
+            raise ValueError("AX210 BSSID differs from requested association")
     cmd = [TRAFFIC_IPERF3_BIN, "-4", "-c", host, "-p", str(port),
            "--bind-dev", iface, "-B", ips[0], "-t", str(duration), "-i", str(interval),
            "--tos", str(AC_TO_TOS[ac]), "-J"]
@@ -126,6 +177,12 @@ def _prepare(args):
                 "client_role": "robot", "iperf_reverse": not reverse,
                 "wifi_start": wifi, "source_ip": ips[0]}
     if protocol == "udp":
+        if args.get("_validation"):
+            interval = 60 if reverse else 10
+            cmd[cmd.index("-i") + 1] = str(interval)
+            if reverse:
+                cmd.append("--get-server-output")
+            metadata.update(report_interval_sec=interval, validation_profile="udp_receiver_10s")
         bitrate = str(args.get("bitrate") or "")
         if not re.fullmatch(r"[1-9]\d*(?:\.\d+)?[KMG]?", bitrate):
             raise ValueError("invalid bitrate")
@@ -149,12 +206,20 @@ def _terminate(proc):
         proc.communicate()
 
 
-def start_session(scanner, args, execution_id):
+def start_session(scanner, args, execution_id, *, target=None, grace=2, validation=False, nms_base=""):
     """Launch, or accept a bounded background wait for the current scan."""
     session_id = str(args.get("session_id") or "").strip()
     if not scanner or not session_id or not execution_id:
         return False, "scanner, session_id and cmd_id required"
-    args = dict(args)
+    args = dict(args, _validation=validation, _timed=target is not None)
+    received = time.time()
+    if target is not None:
+        try:
+            target, grace = float(target), float(grace)
+            if not (math.isfinite(target) and 0 <= grace <= 60 and target <= received + 120):
+                raise ValueError
+        except (ValueError, TypeError):
+            return False, "invalid traffic launch window"
     key = (scanner, session_id)
     digest = hashlib.sha256((scanner + ":" + str(execution_id)).encode()).hexdigest()
     claim = Path(TRAFFIC_STATE_DIR) / "executions" / (digest + ".json")
@@ -166,18 +231,34 @@ def start_session(scanner, args, execution_id):
             return False, "session already running"
         context = {"scanner": scanner, "session_id": session_id,
                    "execution_id": str(execution_id)}
+        timing = {"requested_epoch": target, "robot_dispatch_epoch": received,
+                  "state": "immediate" if target is None else "armed"}
+        if target is not None:
+            timing.update(grace_sec=grace, on_grid=target % 10 == 0,
+                          late_delivery=received > target)
+        context["traffic_timing"] = timing
         metadata, started_at, proc, lease = {}, None, None, None
         state = {"proc": None, "stop_requested": False,
                  "execution_id": str(execution_id), "cancel": threading.Event()}
 
-        def launch(port):
+        def launch(port, prepared=None):
             nonlocal proc, metadata, started_at
             # Check connectivity only after the scan has released AX210.
-            cmd, metadata = _prepare({**args, "server_port": port})
+            cmd, metadata = prepared or _prepare({**args, "server_port": port})
             context.update(metadata)
             _write(claim, {**context, "status": "launching"})
+            before = time.time()
+            if target is not None and not target <= before <= target + grace:
+                timing["state"] = "missed"
+                raise TimeoutError("outside scheduled launch window")
+            timing["spawn_requested_epoch"] = before
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, start_new_session=True, pass_fds=lease.pass_fds)
+            stamp = time.time()
+            timing.update(process_started_epoch=stamp, state="launched")
+            if target is not None:
+                timing.update(lateness_sec=stamp-target, outside_grace=stamp > target+grace,
+                              missed_target=stamp > target+grace)
             state["proc"] = proc
             started_at = local_ts()
 
@@ -194,12 +275,12 @@ def start_session(scanner, args, execution_id):
             ports = [_integer(port, "server_port", 1, 65535) for port in ports]
             ports = [first_port] + [port for port in ports if port != first_port]
             lease = RadioLease('traffic')
-            ready = lease.try_acquire()
+            ready = target is None and lease.try_acquire()
             if ready:
                 launch(first_port)
                 record_start()
             else:
-                _write(claim, {**context, "status": "waiting_for_radio"})
+                _write(claim, {**context, "status": "armed" if target is not None else "waiting_for_radio"})
         except Exception as exc:
             try:
                 _terminate(proc)
@@ -214,11 +295,40 @@ def start_session(scanner, args, execution_id):
         _RUNNING[key] = state
         wait_deadline = time.monotonic() + RADIO_WAIT_SECONDS
 
+        if target is not None:
+            wait_deadline = time.monotonic() + max(0, target - time.time()) + grace + 1
+
         def watch():
             raw, detail, status = {}, "", "ok"
             attempts = []
             try:
-                if not ready:
+                if target is not None:
+                    cancel = state["cancel"]
+                    _wait_until(target - PREPARE_AHEAD_SEC, cancel, wait_deadline)
+                    while not cancel.is_set():
+                        if time.time() > target + grace or time.monotonic() > wait_deadline:
+                            timing["state"] = "missed"
+                            raise TimeoutError("missed target: late delivery or busy AX210")
+                        if not lease.try_acquire():
+                            cancel.wait(.02)
+                            continue
+                        prepared = _prepare(args)
+                        observed = prepared[1]["wifi_start"].get("assoc_bssid")
+                        if not observed:
+                            raise ValueError("AX210 association BSSID unavailable")
+                        if not _wait_until(target - AUTHORIZE_AHEAD_SEC, cancel, wait_deadline):
+                            break
+                        if not _authorized(nms_base, scanner, execution_id):
+                            state["stop_requested"] = True
+                            break
+                        timing["authorized_epoch"] = time.time()
+                        if _wait_until(target, cancel, wait_deadline):
+                            with _LOCK:
+                                if not state["stop_requested"]:
+                                    launch(first_port, prepared)
+                                    record_start()
+                        break
+                elif not ready:
                     while not state["cancel"].is_set():
                         if time.monotonic() >= wait_deadline:
                             raise TimeoutError("AX210 scan did not finish within radio wait limit")
@@ -248,6 +358,7 @@ def start_session(scanner, args, execution_id):
                             pass
                         out, err = proc.communicate()
                         status, detail = "error", "session timeout"
+                    timing["process_completed_epoch"] = time.time()
                     try:
                         raw = json.loads(out)
                         if not isinstance(raw, dict):
@@ -255,7 +366,9 @@ def start_session(scanner, args, execution_id):
                     except (ValueError, TypeError):
                         raw = {"raw_output": out}
                         status, detail = "error", detail or "invalid iperf3 JSON"
-                    attempts.append({"server_port": port, "error": str(raw.get("error") or ""),
+                    attempts.append({"server_port": port,
+                                     "process_started_epoch": timing["process_started_epoch"],
+                                     "process_completed_epoch": timing["process_completed_epoch"], "error": str(raw.get("error") or ""),
                                      "returncode": proc.returncode})
                     busy = "server is busy" in str(raw.get("error") or "").lower()
                     if busy and index + 1 < len(ports) and not state["stop_requested"] and time.monotonic() < deadline:
@@ -266,18 +379,41 @@ def start_session(scanner, args, execution_id):
                     break
                 if state["stop_requested"]:
                     status, detail = "stopped", "stop requested"
+                    timing["state"] = "stopped" if proc is not None else "cancelled"
             except Exception as exc:
                 status, detail = "error", "watcher failed: " + str(exc)
+                if timing["state"] == "armed":
+                    timing["state"] = "missed" if isinstance(exc, TimeoutError) else "not_launched"
             finally:
                 try:
                     _terminate(proc)
                 finally:
+                    timing["completed_epoch"] = time.time()
+                    if target is not None and proc is None:
+                        timing["missed_target"] = timing["state"] != "cancelled"
+                        timing["decision_offset_sec"] = timing["completed_epoch"] - target
+                    if proc is not None:
+                        origin = (raw.get("start") or {})
+                        stamp = origin.get("timestamp") if isinstance(origin, dict) else None
+                        if isinstance(stamp, dict):
+                            timing["iperf_timestamp_epoch"] = stamp.get("timesecs")
+                        # iperf intervals are relative, not anchored to Popen.
+                        rows = raw.get("intervals")
+                        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                            total = rows[0].get("sum")
+                            if isinstance(total, dict):
+                                timing["first_interval_start_sec"] = total.get("start")
+                    if validation:
+                        try:
+                            context["udp_receiver"] = _interval_evidence(raw, args["reverse"])
+                        except (TypeError, ValueError, AttributeError):
+                            context["udp_receiver"] = {"available": False, "intervals": []}
+                    try:
+                        wifi_end = get_wifi_status(metadata["wifi_start"]["iface"])
+                    except Exception:
+                        wifi_end = {}
                     with _LOCK:
                         try:
-                            try:
-                                wifi_end = get_wifi_status(metadata["wifi_start"]["iface"])
-                            except Exception:
-                                wifi_end = {}
                             _record("result", {**context, "started_at": started_at,
                                                "completion_time": local_ts(), "status": status,
                                                "detail": detail, "raw": raw, "wifi_end": wifi_end,
@@ -301,6 +437,8 @@ def start_session(scanner, args, execution_id):
             _record("result", {**context, "status": "error", "detail": detail,
                                "completion_time": local_ts(), "raw": {}})
             return False, detail
+        if target is not None:
+            return True, "scheduled traffic accepted: " + session_id
         return True, ("client process launched: " if ready else "waiting for AX210 scan: ") + session_id
 
 
