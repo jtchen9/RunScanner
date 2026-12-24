@@ -45,7 +45,6 @@ class UploaderIdleTests(unittest.TestCase):
         self.pending.mkdir()
         p = patch.object(self.uploader, 'PENDING', self.pending)
         p.start(); self.addCleanup(p.stop)
-        self.uploader.wait_for_scan_file = Mock(return_value=False)
         self.uploader.post_once = Mock()
 
     def cycle(self):
@@ -63,8 +62,7 @@ class UploaderIdleTests(unittest.TestCase):
         sleep = self.cycle()
         self.uploader.get_nms_base.assert_not_called()
         self.uploader.control_request.assert_not_called()
-        self.uploader.wait_for_scan_file.assert_not_called()
-        sleep.assert_called_once_with(5)
+        sleep.assert_called_once_with(self.uploader.QUEUE_CHECK_SEC)
 
     def test_report_arriving_after_idle_cycle_uploads_with_matching_receipt(self):
         self.cycle()
@@ -113,12 +111,15 @@ class UploaderIdleTests(unittest.TestCase):
             'status': 'accepted', 'report_id': 'r1'}
         sleep = self.cycle()
         self.assertFalse(path.exists())
-        self.uploader.wait_for_scan_file.assert_called_once_with(self.uploader.WAIT_SCAN_MAX_SEC)
-        sleep.assert_called_once_with(self.uploader.INTERVAL)
+        self.uploader.post_once.assert_not_called()
+        sleep.assert_called_once_with(self.uploader.QUEUE_CHECK_SEC)
 
     def test_legacy_scan_upload_path_remains_available(self):
         self.mode.return_value = False
-        self.uploader.wait_for_scan_file.return_value = True
+        self.uploader.LATEST_JSON_FILE.write_text('')
+        self.cycle()
+        self.uploader.post_once.assert_not_called()
+        self.uploader.LATEST_JSON_FILE.write_text('[{}]')
         self.cycle()
         self.uploader.post_once.assert_called_once()
 

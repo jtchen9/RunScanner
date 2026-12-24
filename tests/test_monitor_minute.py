@@ -26,6 +26,30 @@ class MinuteTests(unittest.TestCase):
                                         'entries': [{'rssi_0': {'samples': 2, 'mean_power_dbm': -50},
                                                      'rssi_1': {'samples': 0, 'mean_power_dbm': None}}]}}
 
+    def test_minute_grid_skips_overruns_and_repeated_minutes(self):
+        def target(previous, times):
+            with patch('shared.timing.time.time', side_effect=times), \
+                 patch('shared.timing.time.monotonic', side_effect=times), \
+                 patch('shared.timing.time.sleep'):
+                return minute.next_survey(previous)
+        self.assertEqual(target(None, [7, 60])['scheduled_epoch'], 60)
+        late = target(60, [123, 180])
+        self.assertEqual((late['scheduled_epoch'], late['skipped_slots']), (180, 1))
+        self.assertEqual(target(180, [119, 120, 180, 240])['scheduled_epoch'], 240)
+
+    def test_once_is_immediate_and_periodic_is_not_a_counter(self):
+        with patch.object(minute, 'run_survey', return_value=self.result), \
+             patch.object(minute.os, 'geteuid', return_value=0), \
+             patch.object(minute, 'next_survey') as wait:
+            minute.main('once')
+            wait.assert_not_called()
+            saved = json.loads(next(minute.PENDING.glob('*.json')).read_text())
+            self.assertEqual(saved['trigger'], 'once')
+            periodic = minute.collect(120, slot={'scheduled_epoch': 120})
+            self.assertEqual(periodic['trigger'], 'periodic')
+            self.assertEqual(periodic['scheduled_epoch'], 120)
+            self.assertGreater(periodic['started_epoch'], 120)
+
     def test_live_primaries_and_per_band_fallback(self):
         from ax210_monitor.survey import validate
         with patch.object(minute, 'CHANNEL_FILE', self.root/'plan'), patch.object(minute.time, 'monotonic') as clock:
@@ -76,11 +100,12 @@ class MinuteTests(unittest.TestCase):
     def test_restore_failure_waits_for_next_slot_and_stop_interrupts_wait(self):
         with patch.object(minute, 'collect', return_value={'status': 'restore_failed', 'restore_ok': False}) as capture, \
              patch.object(minute.os, 'geteuid', return_value=0), \
-             patch.object(minute.time, 'sleep', side_effect=KeyboardInterrupt) as sleep:
+             patch.object(minute, 'next_survey', side_effect=[{'scheduled_epoch': 120}, KeyboardInterrupt]) as wait:
             with self.assertRaises(KeyboardInterrupt):
                 minute.main('loop')
         capture.assert_called_once()
-        self.assertGreater(sleep.call_args.args[0], 50)
+        self.assertEqual(wait.call_args.args, (120,))
+        self.assertEqual(capture.call_args.args[0], 120)
 
     def test_cancelled_survey_is_saved_before_interruption_propagates(self):
         self.result['report'].update(status='interrupted', restore_ok=True)
@@ -96,6 +121,7 @@ class MinuteTests(unittest.TestCase):
         self.result['report'].update(status='restore_failed', restore_ok=False)
         self.result['report']['error'] = 'KeyboardInterrupt: '
         with patch.object(minute, 'run_survey', return_value=self.result), \
+             patch.object(minute, 'next_survey', return_value={'scheduled_epoch': 120}), \
              patch.object(minute.os, 'geteuid', return_value=0):
             with self.assertRaises(KeyboardInterrupt):
                 minute.main('loop')

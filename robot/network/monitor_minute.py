@@ -10,6 +10,7 @@ import signal
 import time
 import uuid
 
+from shared.timing import MINUTE_SEC, next_survey
 from ax210_radio import RadioBusy, _open_lock
 from ax210_monitor.capture import save_json
 from ax210_monitor.survey import run_survey
@@ -101,7 +102,7 @@ def publish(report):
         os.close(fd)
 
 
-def collect(scheduled_epoch=None, config=None, *, inline=False):
+def collect(scheduled_epoch=None, config=None, *, inline=False, slot=None):
     config = CONFIG if config is None else config
     directories()
     if len(list(PENDING.glob('*.json'))) >= 2000:
@@ -109,10 +110,15 @@ def collect(scheduled_epoch=None, config=None, *, inline=False):
     started = time.time()
     report = {'schema': SCHEMA, 'report_id': uuid.uuid4().hex,
               'scheduled_epoch': scheduled_epoch or started, 'started_epoch': started,
-              'capture_interval_sec': 60, 'status': 'failed', 'restore_ok': None,
+              'capture_interval_sec': MINUTE_SEC, 'status': 'failed', 'restore_ok': None,
               'requested_profiles': copy.deepcopy(config['profiles']),
               'measurements': {'schema': 'ax210-monitor-survey-1', 'normalization_applied': False,
                                'entries': [], 'counts': {}, 'errors': []}}
+    if not inline:
+        # Survey cadence is not a counter integration window.
+        report['trigger'] = 'periodic' if slot else 'once'
+        if slot:
+            report['survey_timing'] = slot
     session = None
     interrupted = False
     try:
@@ -137,6 +143,7 @@ def collect(scheduled_epoch=None, config=None, *, inline=False):
         report['capture_interval_sec'] = 0
         print('M2S:' + json.dumps(report, separators=(',', ':'), allow_nan=False), flush=True)
     else:
+        report['generated_epoch'] = time.time()
         publish(report)
     # Keep the latest three capture directories for pilot diagnostics. Raw
     # per-chain summary statistics stay in every queued/uploaded report.
@@ -166,18 +173,16 @@ def main(mode, *, inline=False):
         except BlockingIOError:
             print('SCAN_DEFERRED: scanner-poller already running', flush=True)
             return 75
-        target = time.monotonic()
+        if mode == 'once':
+            report = collect(time.time(), scan_config(), inline=inline)
+            return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
+        previous = None
         while True:
-            report = collect(time.time(), scan_config(), inline=True) if inline else collect(time.time(), scan_config())
-            if mode == 'once':
-                return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
+            slot = next_survey(previous)
+            previous = slot['scheduled_epoch']
+            report = collect(previous, scan_config(), slot=slot)
             if report['restore_ok'] is False:
                 print('AX210_RECOVERY pending; next slot retries restoration without capture', flush=True)
-            target += 60
-            # No catch-up burst when restoration or processing overran a slot.
-            while target <= time.monotonic():
-                target += 60
-            time.sleep(max(0, target - time.monotonic()))
     finally:
         os.close(fd)
 

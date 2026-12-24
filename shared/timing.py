@@ -47,3 +47,29 @@ class Slots:
                         clock_step_sec=self.step, skipped_slots=self.skipped)
         self.step = self.skipped = 0
         return evidence, 0
+
+
+MINUTE_SEC = 60
+
+
+def next_survey(previous=None):
+    """Wait for a future minute, never launch a late catch-up after a survey."""
+    clock = Slots(MINUTE_SEC)
+    clock.last = previous
+    while True:
+        slot, delay = clock.claim()
+        if slot is None:
+            time.sleep(delay)
+            continue
+        target = slot["scheduled_epoch"]
+        if target is None:  # Already measured before a backward clock step.
+            continue
+        if previous is not None:
+            slot["skipped_slots"] = int((target - previous) // MINUTE_SEC) - 1
+        return slot
+
+
+if __name__ == "__main__":
+    # Legacy iw loop holds the same singleton lock in the parent shell.
+    import sys
+    print(next_survey(int(sys.argv[1]) if sys.argv[1] else None)["scheduled_epoch"])

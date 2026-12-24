@@ -18,7 +18,8 @@ from config import (
 
 IFACE = os.getenv("IFACE", "wlan0")
 INTERVAL = int(os.getenv("UPLOAD_INTERVAL_SEC", "60"))
-WAIT_SCAN_MAX_SEC = int(os.getenv("WAIT_SCAN_MAX_SEC", "10"))
+QUEUE_CHECK_SEC = 0.5
+RETRY_SEC = 5
 HTTP_TIMEOUT_SEC = int(os.getenv("HTTP_TIMEOUT_SEC", "8"))
 
 LOG_PATH = BASE_DIR / "uploader.log"
@@ -55,7 +56,8 @@ def upload_pending(nms_base, scanner, request, log, limit=10):
             body = path.read_bytes()
             report = json.loads(body)
             response = request('POST', nms_base.rstrip('/') + '/ingest_monitor/' + scanner,
-                               data=body, headers={'Content-Type': 'application/json'}, timeout=10)
+                               data=body, headers={'Content-Type': 'application/json',
+                               'X-Scan-Send-Epoch': str(time.time())}, timeout=10)
             response.raise_for_status()
             receipt = response.json()
             if receipt.get('status') != 'accepted' or receipt.get('report_id') != report['report_id']:
@@ -86,18 +88,6 @@ def build_payload(scanner: str) -> list[dict]:
         return []
 
 
-def wait_for_scan_file(max_wait_sec: int) -> bool:
-    deadline = time.time() + max_wait_sec
-    while time.time() < deadline:
-        try:
-            if LATEST_JSON_FILE.exists() and LATEST_JSON_FILE.stat().st_size > 2:
-                return True
-        except Exception:
-            pass
-        time.sleep(0.2)
-    return False
-
-
 def post_once() -> bool:
     scanner = read_scanner_name()
     if not scanner:
@@ -109,6 +99,7 @@ def post_once() -> bool:
         log("skip upload: offline (no NMS reachable)")
         return False
 
+    identity = LATEST_JSON_FILE.stat().st_ino
     payload = build_payload(scanner)
     if not payload:
         log("skip upload: no scan entries")
@@ -125,7 +116,7 @@ def post_once() -> bool:
             log(f"UPLOAD ok scanner={scanner} via={nms_base} status={r.status_code} bytes={len(body)}")
 
             try:
-                if LATEST_JSON_FILE.exists():
+                if LATEST_JSON_FILE.exists() and LATEST_JSON_FILE.stat().st_ino == identity:
                     LATEST_JSON_FILE.unlink()
             except Exception as e:
                 log(f"warning: failed to delete {LATEST_JSON_FILE}: {e}")
@@ -142,29 +133,26 @@ def post_once() -> bool:
 def main() -> None:
     log(f"uploader started IFACE={IFACE} INTERVAL={INTERVAL}s")
 
+    retry_monitor = retry_legacy = 0
     while True:
         try:
             from robot.network.monitor_minute import enabled
-            # Pending monitor reports survive mode changes and NMS outages.
-            if any(PENDING.glob('*.json')):
+            # Neither queue represents a completed minute counter. Watch local
+            # files only when idle; a slow legacy retry must not gate monitor data.
+            if time.monotonic() >= retry_monitor and any(PENDING.glob('*.json')):
                 scanner = read_scanner_name()
-                if scanner:
-                    base = get_nms_base()
-                    if base:
-                        upload_pending(base, scanner, control_request, log)
-            # An idle monitor uploader only watches its local queue. Native
-            # control reachability and recovery remain the agent's job.
-            if enabled():
-                time.sleep(5)
-                continue
-            if not wait_for_scan_file(WAIT_SCAN_MAX_SEC):
-                log(f"skip upload: {str(LATEST_JSON_FILE)} not ready after {WAIT_SCAN_MAX_SEC}s")
-            else:
-                post_once()
+                base = get_nms_base() if scanner else None
+                count = upload_pending(base, scanner, control_request, log) if base else 0
+                retry_monitor = time.monotonic() + (0 if count else RETRY_SEC)
+            if (not enabled() and time.monotonic() >= retry_legacy
+                    and LATEST_JSON_FILE.exists() and LATEST_JSON_FILE.stat().st_size > 2
+                    and not post_once()):
+                retry_legacy = time.monotonic() + INTERVAL
         except Exception as e:
             log(f"loop error: {type(e).__name__}: {e}")
-
-        time.sleep(INTERVAL)
+            time.sleep(RETRY_SEC)
+            continue
+        time.sleep(QUEUE_CHECK_SEC)
 
 
 if __name__ == "__main__":

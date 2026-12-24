@@ -94,10 +94,11 @@ scan_once() (
 )
 
 if [[ "$MODE" == "loop" ]]; then
+  previous=""
   while true; do
-    echo "---- $(date '+%F %T') ----"
+    previous="$(/usr/bin/python3 /opt/_RunScanner/shared/timing.py "$previous")"
+    echo "scheduled_epoch=$previous started_epoch=$(date +%s.%N)"
     scan_once || true
-    sleep 60
   done
 else
   scan_once
