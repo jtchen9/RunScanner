@@ -47,7 +47,29 @@ def wifi_freq_to_channel(freq_mhz: int) -> Optional[int]:
     return None
 
 
-def get_wifi_status(iface: str = "wlan0") -> Dict[str, Any]:
+def _managed(iface: str) -> bool:
+    info = _run(["iw", "dev", iface, "info"], timeout=0.25)
+    return re.findall(r"(?m)^[ \t]*type[ \t]+(\S+)[ \t]*$", info) == ["managed"]
+
+
+def _association_valid(out: str, bssid: str) -> bool:
+    # An empty result includes failed commands and timeouts, never a disconnect.
+    if out.strip() == "Not connected.":
+        return True
+    lines = out.strip().splitlines()
+    if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", bssid):
+        return False
+    if not lines or not re.fullmatch(
+        rf"Connected to {re.escape(bssid)}(?: \(on [^()]+\))?", lines[0], re.I
+    ):
+        return False
+    if any(line.strip().startswith(("Connected to", "Not connected")) for line in lines[1:]):
+        return False
+    # A BSSID must be a nonzero individual address.
+    return bssid != "00:00:00:00:00:00" and not (int(bssid[:2], 16) & 1)
+
+
+def get_wifi_status(iface: str = "wlan0", *, qualify: bool = False) -> Dict[str, Any]:
     status: Dict[str, Any] = {
         "iface": iface,
         "iface_mac": get_iface_mac(iface),
@@ -59,15 +81,21 @@ def get_wifi_status(iface: str = "wlan0") -> Dict[str, Any]:
         "band": "",
     }
 
+    # Read-only mode checks bracket one link query. Do not contend for the
+    # AX210 lease: a status poll must never cause a survey to be skipped.
+    managed = qualify and _managed(iface)
     out = _run(["iw", "dev", iface, "link"], timeout=1.0)
-    if not re.search(r"Connected to\s+[0-9a-fA-F:]{17}", out):
+    match = re.search(r"Connected to\s+([0-9a-fA-F:]{17})", out)
+    bssid = match.group(1).lower() if match else ""
+    status["connected"] = bool(match)
+    if qualify:
+        valid = managed and _association_valid(out, bssid) and _managed(iface)
+        status["association_valid"] = valid
+        if not valid:
+            return status
+    if not match:
         return status
-
-    status["connected"] = True
-
-    m = re.search(r"Connected to\s+([0-9a-fA-F:]{17})", out)
-    if m:
-        status["assoc_bssid"] = m.group(1).lower()
+    status["assoc_bssid"] = bssid
 
     m = re.search(r"SSID:\s*(.+)", out)
     if m:
@@ -135,8 +163,13 @@ def build_status_report() -> Dict[str, Any]:
     from tools.scanner_control_wifi import control_selection
     wifi_interfaces = {}
     for role, driver in (("control", "brcmfmac"), ("payload", "iwlwifi")):
-        selection = control_selection(driver)
-        iface = selection["interface"]
+        try:
+            selection = control_selection(driver)
+            iface = selection["interface"]
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            selection = {"error": str(exc)}
+            iface = ""
+        selected = bool(iface)
         if not iface:
             # The control selector deliberately excludes monitor netdevs. For
             # telemetry only, retain the MAC while AX210 is in monitor mode.
@@ -154,10 +187,16 @@ def build_status_report() -> Dict[str, Any]:
             if len(monitors) == 1 and not selection.get('candidates'):
                 iface = monitors[0]
         if iface:
-            wifi_interfaces[role] = {**get_wifi_status(iface), "driver": driver}
+            wifi_interfaces[role] = {**get_wifi_status(iface, qualify=role == "payload"), "driver": driver}
         else:
             wifi_interfaces[role] = {"iface": "", "iface_mac": "", "connected": False,
-                                     "driver": driver, "error": selection["error"]}
+                                     "driver": driver, "error": selection.get("error", "interface unavailable")}
+        if role == "payload" and not selected:
+            # Monitor fallback identifies the radio only, never its association.
+            wifi_interfaces[role]["association_valid"] = False
+            if iface:
+                wifi_interfaces[role].update(assoc_bssid="", ssid="", freq_mhz=None,
+                                             channel=None, band="")
     # Preserve the existing single-interface field for older consumers.
     from robot.network.sta_wifi import desired_state, ipv4_addresses
     payload = wifi_interfaces['payload']
@@ -165,10 +204,12 @@ def build_status_report() -> Dict[str, Any]:
         try:
             payload['desired'] = desired_state()
             payload['ipv4'] = ipv4_addresses(payload['iface'])
-        except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
             payload['sta_status_error'] = str(exc)
     wifi_status = next((dict(wifi_interfaces[role]) for role in ("payload", "control")
                         if wifi_interfaces[role].get("connected") is True), None)
+    if wifi_status is not None:
+        wifi_status.pop("association_valid", None)
     if wifi_status is None:
         wifi_status = {
             "iface": "",
