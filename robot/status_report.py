@@ -48,8 +48,20 @@ def wifi_freq_to_channel(freq_mhz: int) -> Optional[int]:
 
 
 def _managed(iface: str) -> bool:
-    info = _run(["iw", "dev", iface, "info"], timeout=0.25)
-    return re.findall(r"(?m)^[ \t]*type[ \t]+(\S+)[ \t]*$", info) == ["managed"]
+    # Capture adds axcap... alongside the managed netdev on the same PHY.
+    # Inspect both roles in one read; another radio's monitor is irrelevant.
+    inventory = _run(["iw", "dev"], timeout=0.25)
+    radios = re.split(r"(?m)^[ \t]*phy#\d+[ \t]*$", inventory)[1:]
+    matches = []
+    for radio in radios:
+        devices = re.split(r"(?m)^[ \t]*Interface[ \t]+", radio)[1:]
+        for device in devices:
+            name, _, details = device.partition("\n")
+            if name.strip() == iface:
+                modes = re.findall(r"(?m)^[ \t]*type[ \t]+(\S+)", details)
+                monitor = re.search(r"(?m)^[ \t]*type[ \t]+monitor\b", radio)
+                matches.append(modes == ["managed"] and monitor is None)
+    return matches == [True]
 
 
 def _association_valid(out: str, bssid: str) -> bool:

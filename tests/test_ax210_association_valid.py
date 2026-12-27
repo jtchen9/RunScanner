@@ -35,10 +35,13 @@ class AssociationTests(unittest.TestCase):
 
     def read(self, cmd, **kwargs):
         self.assertEqual(cmd[:2], ["iw", "dev"])
+        if cmd == ["iw", "dev"]:
+            mode = self.modes.pop(0)
+            if mode.startswith("phy#") or not mode:
+                return mode
+            return "phy#1\n\tInterface ax0\n\t\ttype " + mode + "\n"
         if cmd[2] == "native":
             return CONNECTED.replace("ax0", "native")
-        if cmd[3] == "info":
-            return "  type " + self.modes.pop(0)
         self.assertEqual(cmd[3], "link")
         self.links += 1
         if isinstance(self.link, Exception):
@@ -123,3 +126,34 @@ class AssociationTests(unittest.TestCase):
         p = self.snapshot()
         self.assertIs(p["association_valid"], True)
         self.assertIn("sta_status_error", p)
+
+    def test_parallel_monitor_on_payload_radio(self):
+        self.link = DISCONNECTED
+        sta = "phy#1\n\tInterface ax0\n\t\ttype managed\n"
+        mon = "\tInterface axcap123\n\t\ttype monitor\n"
+        for before, after, expected in (
+            (sta, mon, False), (mon, sta, False), (sta, "", True)
+        ):
+            # Test both interface orders, then restoration.
+            radio = "phy#1\n" + (before + after).replace("phy#1\n", "")
+            self.modes = [radio, radio]
+            p = self.snapshot()
+            self.assertIs(p["association_valid"], expected)
+            self.assertFalse(p["connected"])
+            self.assertEqual(p["iface_mac"], "02:00:00:00:00:01")
+
+    def test_monitor_appears_during_link_read(self):
+        self.link = DISCONNECTED
+        self.modes = ["managed", "phy#1\n Interface ax0\n type managed\n Interface axcap1\n type monitor\n"]
+        self.assertIs(self.snapshot()["association_valid"], False)
+
+    def test_monitor_on_other_radio(self):
+        other = "phy#0\n Interface mon0\n type monitor\n"
+        sta = "phy#1\n Interface ax0\n type managed\n"
+        self.modes = [other + sta, sta + other]
+        self.assertIs(self.snapshot()["association_valid"], True)
+
+    def test_invalid_inventory(self):
+        for inventory in ("", "phy#0\n Interface native\n type managed\n"):
+            self.modes = [inventory]
+            self.assertIs(self.snapshot()["association_valid"], False)
