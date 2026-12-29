@@ -478,3 +478,11 @@ def apply_motor_move_calibration(distance_m: float) -> float:
 
     return motor_distance
 
+
+# Stationary localization only. Physical production units after calibration.
+C2_READ_LIMIT = 10
+C2_SCENE_RMS = 0.40
+C2_DISTANCE_M = 0.05
+C2_BEARING_DEG = 0.25
+C2_YAW_DEG = 5.0
+C2_MIN_TAGS = 2

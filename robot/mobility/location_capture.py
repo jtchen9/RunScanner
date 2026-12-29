@@ -199,41 +199,31 @@ def analyze_snapshot(camera_role: str, snapshot_path: str) -> Tuple[bool, Dict[s
 
 
 def capture_and_analyze(camera_role: str) -> Dict[str, Any]:
-    snapshot_path = _new_snapshot_path(camera_role)
-
-    ok_snap, snap_info = capture_snapshot(camera_role, snapshot_path)
-    if not ok_snap:
-        return {
-            "ok": False,
-            "camera_role": camera_role,
-            "snapshot": snap_info,
-            "apriltag": {
-                "ok": False,
-                "stage": "apriltag",
-                "camera_role": camera_role,
-                "snapshot_path": snapshot_path,
-                "error": "snapshot_failed",
-                "tags": [],
-                "count": 0,
-            },
-            "snapshot_path": snapshot_path,
-            "tags": [],
-            "count": 0,
-            "error": snap_info.get("error", "snapshot_failed"),
-        }
-
-    ok_tag, tag_info = analyze_snapshot(camera_role, snapshot_path)
-
-    return {
-        "ok": ok_snap and ok_tag,
-        "camera_role": camera_role,
-        "snapshot": snap_info,
-        "apriltag": tag_info,
-        "snapshot_path": snapshot_path,
-        "tags": tag_info.get("tags", []),
-        "count": int(tag_info.get("count", 0) or 0),
-        "error": "" if ok_tag else tag_info.get("error", "apriltag_failed"),
-    }
+    path = _new_snapshot_path(camera_role)
+    rear = camera_role == CAMERA_ROLE_REAR
+    attempts = REAR_CAPTURE_RETRY if rear else CAPTURE_RETRY
+    deadline = time.monotonic() + 15
+    for attempt in range(attempts):
+        try:
+            rc, out, err = run_cmd([PYTHON, SNAPSHOT_SCRIPT, "--series", camera_role, path],
+                                   timeout=max(.1, deadline-time.monotonic()))
+            if rc == 2 and attempt+1 < attempts and time.monotonic() < deadline-1:
+                time.sleep(REAR_CAPTURE_RETRY_SLEEP_SEC if rear else CAPTURE_RETRY_SLEEP_SEC)
+                continue
+            if rc:
+                raise RuntimeError((err or out or "series failed")[-500:])
+            info = json.loads(out)
+            if not info.get("ok"):
+                raise ValueError("incomplete camera result")
+            break
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            info = dict(ok=False, camera_role=camera_role, error=str(exc), tags=[], count=0)
+            break
+    snapshot = dict(ok=info["ok"], camera_role=camera_role, snapshot_path=path,
+                    attempt=attempt+1, error=info["error"])
+    return dict(ok=info["ok"], camera_role=camera_role, snapshot=snapshot,
+                apriltag=info, snapshot_path=path, tags=info["tags"],
+                count=info["count"], error=info["error"])
 
 
 def build_merged_tags(camera_results: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:

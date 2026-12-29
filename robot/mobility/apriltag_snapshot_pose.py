@@ -228,6 +228,83 @@ def analyze_snapshot(
     }
 
 
+
+def measure_frame(gray, detector, profile, diag):
+    """Keep at most one observation per ID per frame. No AprilTag pose fit."""
+    fx, fy, cx, cy = (profile[k] for k in ("fx", "fy", "cx", "cy"))
+    K = np.array([[fx, 0., cx], [0., fy, cy], [0., 0., 1.]])
+    square = np.array([[-1, 1, 0], [1, 1, 0], [1, -1, 0], [-1, -1, 0]],
+                      dtype=float) * (profile["tag_size_m"] / 2)
+    observations = {}
+    for r in detector.detect(gray, estimate_tag_pose=False):
+        i = int(r.tag_id)
+        if i in observations:
+            observations[i] = None
+            continue
+        observations[i] = None
+        try:
+            c = np.ascontiguousarray(r.corners, dtype=float)
+            n, _, ts, errors = cv2.solvePnPGeneric(
+                square, c, K, None, flags=cv2.SOLVEPNP_IPPE_SQUARE)
+            candidates = [(float(errors[j].item()), j) for j in range(n)
+                          if ts[j].item(2) > 0 and np.isfinite(ts[j]).all()
+                          and np.isfinite(errors[j]).all()]
+            _, j = min(candidates)
+            x, y, z = ts[j].ravel()
+            b, right, top, left = np.linalg.norm(c - np.roll(c, -1, axis=0), axis=1)
+            raw = (math.sqrt(x*x + y*y + z*z), math.degrees(math.atan2(x, z)),
+                   geometry_yaw_deg((b+top)/2, (left+right)/2, left, right))
+            pose = apply_apriltag_calibration(profile["camera_role"], *raw)
+            if not all(map(math.isfinite, pose)) or pose[0] <= 0:
+                raise ValueError("invalid calibrated measurement")
+            observations[i] = (pose, raw)
+        except (cv2.error, ValueError, FloatingPointError):
+            diag["ippe_failures"] += 1
+    return observations
+
+
+def consensus(samples, compatible):
+    """Require one unique largest clique and a strict majority. At most five inputs."""
+    from itertools import combinations
+    for size in range(len(samples), max(len(samples)//2, 1), -1):
+        groups = [g for g in combinations(samples, size)
+                  if all(compatible(a, b) for a, b in combinations(g, 2))]
+        if groups:
+            return groups[0] if len(groups) == 1 else ()
+    return ()
+
+
+def aggregate(frames):
+    from config import C2_DISTANCE_M, C2_BEARING_DEG, C2_YAW_DEG
+    from statistics import median
+
+    def agrees(a, b):
+        return (abs(a[0][0]-b[0][0]) <= C2_DISTANCE_M and
+                abs(a[0][1]-b[0][1]) <= C2_BEARING_DEG)
+
+    def combine(group, index):
+        distances, angles, yaws = zip(*(s[index] for s in group))
+        yaw = None
+        if reliable:
+            values = [s[index][2] for s in reliable]
+            yaw = round(math.copysign(median(map(abs, values)), median(values)), 4)
+        return dict(distance_m=round(median(distances), 4),
+                    angle_deg=round(median(angles), 4), yaw_deg=yaw)
+
+    tags, audit = [], {}
+    for i in sorted(set().union(*frames)):
+        samples = [f[i] for f in frames if f.get(i) is not None]
+        group = consensus(samples, agrees)
+        row = audit[str(i)] = dict(hits=sum(i in f for f in frames), valid=len(samples),
+                                   accepted=len(group))
+        if not group:
+            continue
+        reliable = consensus(group, lambda a,b: abs(abs(a[0][2])-abs(b[0][2])) <= C2_YAW_DEG)
+        row["yaw_count"] = len(reliable)
+        tags.append(dict(id=i, calibrated_pose=combine(group, 0), library_pose=combine(group, 1)))
+    return tags, audit
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image_path", help="Snapshot image path")
