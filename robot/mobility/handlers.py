@@ -209,6 +209,7 @@ def _finish_state(
 def _fail_immediate(error_code: str, error_detail: str) -> Tuple[bool, str]:
     state = _load_state()
     state["motor_stop_confirmed"] = False
+    state.pop("motion_io", None)  # No execution evidence for immediate rejection.
     pending = getattr(_inline, "pending", None)
     if pending:
         action, args, received = pending
@@ -294,7 +295,7 @@ def _zero_small_angle(angle_deg: float) -> float:
     return 0.0 if abs(a) < ANGLE_EPS_DEG else a
 
 
-def _run_signed_turn(angle_deg: float) -> Tuple[bool, str]:
+def _run_signed_turn(angle_deg: float, stage: str = "turn") -> Tuple[bool, str]:
     """
     Positive angle => left turn
     Negative angle => right turn
@@ -307,7 +308,8 @@ def _run_signed_turn(angle_deg: float) -> Tuple[bool, str]:
 
     # Direct/composite selection belongs to the robot motion layer.  The
     # command handler passes through the original signed request unchanged.
-    return turn_signed(angle_deg)
+    with motion_io.turn_stage(stage):
+        return turn_signed(angle_deg)
 
 
 def _run_move_direction(
@@ -444,7 +446,7 @@ def _execute_turn_move_turn(
     try:
         if short_turn is not None:
             if short_turn:
-                ok, detail = _run_signed_turn(short_turn)
+                ok, detail = _run_signed_turn(short_turn, "combined")
             else:
                 # No drive writes. Obtain fresh two-channel STOP evidence for S3.
                 ok, detail = motion.confirm_stationary_stop()
@@ -464,7 +466,7 @@ def _execute_turn_move_turn(
             })
 
         # 1) pre-turn
-        ok_pre, pre_detail = _run_signed_turn(pre_angle)
+        ok_pre, pre_detail = _run_signed_turn(pre_angle, "pre")
         if not ok_pre:
             _finish_state(
                 exec_status="error",
@@ -507,7 +509,7 @@ def _execute_turn_move_turn(
         time.sleep(TURN_MOVE_TURN_GAP_SEC)
 
         # 3) post-turn
-        ok_post, post_detail = _run_signed_turn(post_angle)
+        ok_post, post_detail = _run_signed_turn(post_angle, "post")
         if not ok_post:
             _finish_state(
                 exec_status="error",

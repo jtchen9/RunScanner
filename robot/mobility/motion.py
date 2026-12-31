@@ -164,6 +164,7 @@ def _stop_and_close(m, imu=None):
 
 def _motor_begin() -> Tuple[bool, object, str]:
     if _MOTOR_STOP_FAILURE_LATCHED:
+        io.fault("stop_latched")
         return False, None, "motor_start_blocked_after_critical_stop_failure"
     reset_stop_evidence()
     m = None
@@ -182,6 +183,8 @@ def _motor_begin() -> Tuple[bool, object, str]:
                 _safe_stop(m)
                 io.stats()['motor_init_retry'] = str(exc)
     except BaseException as e:
+        if not isinstance(e, MotorStopFailure):
+            io.fault("motor_init", e)
         try:
             if m is not None and not _MOTOR_STOP_FAILURE_LATCHED:
                 _safe_stop(m)
@@ -200,6 +203,7 @@ def _imu_begin() -> Tuple[bool, object, str]:
         io.prepare(imu)
         return True, imu, "imu ok"
     except BaseException as e:
+        io.fault("gyro_init", e)
         if bus is not None:
             try:
                 bus.close()
@@ -223,6 +227,7 @@ def _safe_stop(m) -> Tuple[bool, str]:
     reset_stop_evidence()
     start = time.monotonic()
     fresh = None
+    last_stop_error = None
     tried_open = False
     record = dict(attempts=0, reopened=False, failures=[])
     previous_slow = False
@@ -251,6 +256,7 @@ def _safe_stop(m) -> Tuple[bool, str]:
                 if not all_channels_stopped():
                     raise OSError("Missing two-channel stop evidence")
             except Exception as exc:
+                last_stop_error = exc
                 previous_slow = time.monotonic() - before >= .025
                 record['failures'].append(dict(errno=getattr(exc, 'errno', None),
                                                channels=getattr(exc, 'channels', [])))
@@ -262,6 +268,7 @@ def _safe_stop(m) -> Tuple[bool, str]:
             return True, f"motor_stop_ok attempt={record['attempts']}"
         _MOTOR_STOP_FAILURE_LATCHED = True
         record['ok'] = False
+        io.fault("motor_stop", last_stop_error)
         raise MotorStopFailure("CRITICAL_MOTOR_STOP_FAILED: cut motor power immediately")
     finally:
         record['elapsed_ms'] = round((time.monotonic() - start) * 1000, 3)
@@ -286,6 +293,7 @@ def confirm_stationary_stop() -> Tuple[bool, str]:
 
 def _drive_error(exc, phase):
     if isinstance(exc, MotorWriteFailure):
+        io.fault("motor_write", exc)
         io.stats().update(motor_error_phase=phase, motor_error_errno=exc.errno,
                           motor_error_channel=exc.channel, motor_register=exc.register,
                           motor_error_operation=exc.operation, motor_requested_value=exc.requested)
@@ -574,6 +582,7 @@ def _run_move(
             stop = io.stats()['motor_stops'][-1]
             if completed and stop['elapsed_ms'] > 60:
                 completed = False
+                io.fault("motor_stop_delayed")
                 raise DelayedStop("MOTOR_STOP_DELAYED: position uncertain")
         finally:
             ended = time.monotonic()
@@ -597,7 +606,18 @@ def _run_turn_measured(
     angle_deg: float,
     *,
     calibration: Optional[MobilityCalibrationSnapshot] = None,
+    attempt: int = 1,
+    leg_index: int = 1,
 ) -> _TurnExecution:
+    requested = -abs(angle_deg) if left else abs(angle_deg)
+    with io.turn_leg(requested, attempt, leg_index) as leg:
+        result = _turn_impl(left, angle_deg, calibration, leg)
+        if result.ok:
+            leg["outcome"] = "completed"
+        return result
+
+
+def _turn_impl(left, angle_deg, calibration, leg) -> _TurnExecution:
     if angle_deg < MIN_TURN_ANGLE_DEG or angle_deg > MAX_TURN_ANGLE_DEG:
         return _TurnExecution(False, f"BAD_COMMAND_ARGS angle_deg={angle_deg}", 0.0)
 
@@ -679,6 +699,7 @@ def _run_turn_measured(
             window_progress: Optional[float] = None,
             window_sec: Optional[float] = None,
         ) -> str:
+            leg["outcome"] = code.lower()
             detail = (
                 f"{code} phase={phase} "
                 f"angle_deg={angle_deg:.3f} "
@@ -814,10 +835,12 @@ def _run_turn_measured(
             if completed and stop['elapsed_ms'] > 30:
                 completed = False
                 io.stats()['gyro_integration_valid'] = False
+                io.fault("motor_stop_delayed")
                 raise DelayedStop("MOTOR_STOP_DELAYED: angle uncertain")
         finally:
             ended = time.monotonic()
             if drive_start is not None:
+                leg["measured_deg"] = yaw_deg
                 # The primitive left flag is inverted relative to physical CCW.
                 workload.record(turn_count=1, turn_motor_sec=max(0.0, ended - drive_start),
                                 cw_deg=abs(yaw_deg) if left else 0,
@@ -920,6 +943,8 @@ def _signed_turn_plan(angle_deg: float) -> Tuple[float, ...]:
 def _execute_signed_leg(
     signed_angle_deg: float,
     *,
+    attempt: int = 1,
+    leg_index: int = 1,
     calibration: MobilityCalibrationSnapshot,
 ) -> _TurnExecution:
     """Execute one physical leg while retaining partial measured yaw."""
@@ -927,6 +952,7 @@ def _execute_signed_leg(
         result = _run_turn_measured(
             left=False,
             angle_deg=abs(signed_angle_deg),
+            attempt=attempt, leg_index=leg_index,
             calibration=calibration,
         )
         prefix = "physical_turn_left_ccw"
@@ -934,6 +960,7 @@ def _execute_signed_leg(
         result = _run_turn_measured(
             left=True,
             angle_deg=abs(signed_angle_deg),
+            attempt=attempt, leg_index=leg_index,
             calibration=calibration,
         )
         prefix = "physical_turn_right_cw"
@@ -954,7 +981,8 @@ def _execute_plan_without_retry(
     measured_total = 0.0
     details = []
     for leg_index, leg_angle in enumerate(legs, start=1):
-        result = _execute_signed_leg(leg_angle, calibration=calibration)
+        result = _execute_signed_leg(leg_angle, calibration=calibration,
+                                     attempt=2, leg_index=leg_index)
         measured_total += result.measured_yaw_deg
         details.append(
             f"leg{leg_index}_requested_deg={leg_angle:.3f} "
@@ -990,7 +1018,8 @@ def _run_signed_turn_with_recovery(angle_deg: float) -> Tuple[bool, str]:
     attempt1_details = []
 
     for leg_index, leg_angle in enumerate(original_legs, start=1):
-        result = _execute_signed_leg(leg_angle, calibration=calibration)
+        result = _execute_signed_leg(leg_angle, calibration=calibration,
+                                     attempt=1, leg_index=leg_index)
         measured_total += result.measured_yaw_deg
         attempt1_details.append(
             f"attempt1_leg{leg_index}_requested_deg={leg_angle:.3f} "
