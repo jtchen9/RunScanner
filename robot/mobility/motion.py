@@ -6,7 +6,8 @@ from collections import deque
 from dataclasses import replace
 from typing import Deque, NamedTuple, Optional, Tuple
 
-from robot.mobility.motor_driver import DFRobot_DC_Motor_IIC, all_channels_stopped, reset_stop_evidence
+from robot.mobility import motion_io as io
+from robot.mobility.motor_driver import MotorWriteFailure, DFRobot_DC_Motor_IIC, all_channels_stopped, reset_stop_evidence
 from icm20948 import ICM20948
 from smbus2 import SMBus as GyroSMBus
 from robot.mobility.vl53l1x import check_blocked
@@ -25,9 +26,7 @@ TOF_RECOVERY_SLEEP_SEC = 0.25
 ADDR = 0x10
 BUS = 1
 
-MOTOR_STOP_RETRY_COUNT = 5
-MOTOR_STOP_RETRY_DELAY_SEC = 0.10
-MOTOR_STOP_REINIT_RETRY_COUNT = 5
+STOP_SLOTS_MS = (0, 3, 10, 25, 50, 100, 200, 300, 400, 500, 600, 700, 800, 825)
 
 # Set only after every direct and reinitialized stop attempt fails.  This
 # prevents this Python process from issuing another movement command after it
@@ -124,12 +123,17 @@ class _TurnExecution(NamedTuple):
     ok: bool
     detail: str
     measured_yaw_deg: float
+    recoverable: bool = False
 
 
 class _TurnPlanExecution(NamedTuple):
     ok: bool
     detail: str
     measured_yaw_deg: float
+
+
+class DelayedStop(RuntimeError):
+    """STOP confirmed after the trajectory timing budget expired."""
 
 
 class MotorStopFailure(RuntimeError):
@@ -151,7 +155,8 @@ def _close_bus(owner):
 
 def _stop_and_close(m, imu=None):
     try:
-        _safe_stop(m)
+        if not _MOTOR_STOP_FAILURE_LATCHED:
+            _safe_stop(m)
     finally:
         _close_bus(imu)
         _close_bus(m)
@@ -160,14 +165,29 @@ def _stop_and_close(m, imu=None):
 def _motor_begin() -> Tuple[bool, object, str]:
     if _MOTOR_STOP_FAILURE_LATCHED:
         return False, None, "motor_start_blocked_after_critical_stop_failure"
+    reset_stop_evidence()
     m = None
     try:
         m = DFRobot_DC_Motor_IIC(BUS, ADDR)
-        st = m.begin()
-        return True, m, f"begin status={st}"
+        for attempt in range(2):
+            m.read_error = None
+            try:
+                st = m.begin()
+                if st != m.STA_OK:
+                    raise m.read_error or RuntimeError(f"motor begin status={st}")
+                return True, m, f"begin status={st}"
+            except OSError as exc:
+                if attempt or exc.errno != 121:
+                    raise
+                _safe_stop(m)
+                io.stats()['motor_init_retry'] = str(exc)
     except BaseException as e:
-        _close_bus(m)
-        if not isinstance(e, Exception):
+        try:
+            if m is not None and not _MOTOR_STOP_FAILURE_LATCHED:
+                _safe_stop(m)
+        finally:
+            _close_bus(m)
+        if not isinstance(e, Exception) or isinstance(e, MotorStopFailure):
             raise
         return False, None, f"motor_begin_exception: {e}"
 
@@ -177,6 +197,7 @@ def _imu_begin() -> Tuple[bool, object, str]:
     try:
         bus = GyroSMBus(BUS)
         imu = ICM20948(i2c_bus=bus)
+        io.prepare(imu)
         return True, imu, "imu ok"
     except BaseException as e:
         if bus is not None:
@@ -197,73 +218,67 @@ def motor_stop_confirmed() -> bool:
 
 
 def _safe_stop(m) -> Tuple[bool, str]:
-    """Best-effort emergency stop with retry, reconnect, and failure latch.
-
-    Success means that at least one stop transaction completed without an
-    exception.  It cannot prove physical motor state if the controller itself
-    is malfunctioning; the motor-power switch remains the final emergency
-    control.
-    """
+    """STOP only. Slots are retry targets, never a bound on blocking kernel I/O."""
     global _MOTOR_STOP_FAILURE_LATCHED
     reset_stop_evidence()
-
-    errors = []
-    for attempt in range(1, MOTOR_STOP_RETRY_COUNT + 1):
-        try:
-            m.motor_stop(m.ALL)
-            if attempt > 1:
-                print(
-                    "WARNING_MOTOR_STOP_RECOVERED "
-                    f"path=existing_connection attempt={attempt}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            return True, f"motor_stop_ok attempt={attempt}"
-        except Exception as exc:
-            errors.append(f"existing_attempt_{attempt}={type(exc).__name__}:{exc}")
-            if attempt < MOTOR_STOP_RETRY_COUNT:
-                time.sleep(MOTOR_STOP_RETRY_DELAY_SEC)
-
-    recovered_motor = None
+    start = time.monotonic()
+    fresh = None
+    tried_open = False
+    record = dict(attempts=0, reopened=False, failures=[])
+    previous_slow = False
     try:
-        try:
-            recovered_motor = DFRobot_DC_Motor_IIC(BUS, ADDR)
-            status = recovered_motor.begin()
-            errors.append(f"reinitialize_status={status}")
-        except Exception as exc:
-            errors.append(f"reinitialize={type(exc).__name__}:{exc}")
-    
-        if recovered_motor is not None:
-            for attempt in range(1, MOTOR_STOP_REINIT_RETRY_COUNT + 1):
+        for slot in STOP_SLOTS_MS:
+            now = time.monotonic()
+            target = start + slot / 1000
+            if slot and now > target and not previous_slow and slot != STOP_SLOTS_MS[-1]:
+                continue
+            if slot and now > start + STOP_SLOTS_MS[-1] / 1000:
+                break
+            if now < target:
+                time.sleep(target - now)
+            if not tried_open and (slot >= 400 or time.monotonic() - start >= .400):
+                tried_open = True
                 try:
-                    recovered_motor.motor_stop(recovered_motor.ALL)
-                    print(
-                        "WARNING_MOTOR_STOP_RECOVERED "
-                        f"path=reinitialized_connection attempt={attempt}",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    return True, f"motor_stop_ok_after_reinitialize attempt={attempt}"
+                    fresh = DFRobot_DC_Motor_IIC(BUS, ADDR)
+                    record['reopened'] = True
                 except Exception as exc:
-                    errors.append(
-                        f"reinitialized_attempt_{attempt}="
-                        f"{type(exc).__name__}:{exc}"
-                    )
-                    if attempt < MOTOR_STOP_REINIT_RETRY_COUNT:
-                        time.sleep(MOTOR_STOP_RETRY_DELAY_SEC)
+                    record['open_error'] = str(exc)
+            motor = fresh if fresh is not None else m
+            before = time.monotonic()
+            record['attempts'] += 1
+            try:
+                motor.motor_stop(motor.ALL)
+                if not all_channels_stopped():
+                    raise OSError("Missing two-channel stop evidence")
+            except Exception as exc:
+                previous_slow = time.monotonic() - before >= .025
+                record['failures'].append(dict(errno=getattr(exc, 'errno', None),
+                                               channels=getattr(exc, 'channels', [])))
+                continue
+            record['ok'] = True
+            if record['attempts'] > 1:
+                print(f"WARNING_MOTOR_STOP_RECOVERED attempt={record['attempts']}",
+                      file=sys.stderr, flush=True)
+            return True, f"motor_stop_ok attempt={record['attempts']}"
+        _MOTOR_STOP_FAILURE_LATCHED = True
+        record['ok'] = False
+        raise MotorStopFailure("CRITICAL_MOTOR_STOP_FAILED: cut motor power immediately")
     finally:
-        _close_bus(recovered_motor)
+        record['elapsed_ms'] = round((time.monotonic() - start) * 1000, 3)
+        io.stats()['motor_stops'].append(record)
+        _close_bus(fresh)
+        if not record.get('ok'):
+            _MOTOR_STOP_FAILURE_LATCHED = True
+            print(f"CRITICAL_MOTOR_STOP_FAILED: cut motor power immediately {record}",
+                  file=sys.stderr, flush=True)
 
-    _MOTOR_STOP_FAILURE_LATCHED = True
-    detail = "; ".join(errors)
-    print(
-        "CRITICAL_MOTOR_STOP_FAILED: cut motor power immediately; "
-        "further movement is blocked in this process; "
-        f"details={detail}",
-        file=sys.stderr,
-        flush=True,
-    )
-    raise MotorStopFailure(detail)
+
+def _drive_error(exc, phase):
+    if isinstance(exc, MotorWriteFailure):
+        io.stats().update(motor_error_phase=phase, motor_error_errno=exc.errno,
+                          motor_error_channel=exc.channel, motor_register=exc.register,
+                          motor_error_operation=exc.operation, motor_requested_value=exc.requested)
+    return str(exc)
 
 
 def _sleep_checked(sec: float) -> None:
@@ -273,11 +288,6 @@ def _sleep_checked(sec: float) -> None:
 
 def _production_calibration_snapshot() -> MobilityCalibrationSnapshot:
     return load_mobility_calibration()
-
-
-def _read_yaw_rate(imu, gz_bias: float) -> float:
-    ax, ay, az, gx, gy, gz = imu.read_accelerometer_gyro_data()
-    return gz - gz_bias
 
 
 def _clamp_speed(v: float) -> int:
@@ -304,6 +314,7 @@ def _move_cruise_speed_for_profile(move_profile: str) -> int:
     return MOVE_CRUISE_SPEED
 
 
+@io.command_scope
 def _run_forward_startup_trial(
     right_kick_speed: int,
     left_kick_speed: int,
@@ -336,6 +347,7 @@ def _run_forward_startup_trial(
         _stop_and_close(m)
 
 
+@io.command_scope
 def _run_move(
     forward: bool,
     distance_m: float,
@@ -380,6 +392,7 @@ def _run_move(
     if not ok:
         return False, detail
 
+    phase = "initialization"
     drive_start = None
     completed = False
     imu = None
@@ -424,12 +437,16 @@ def _run_move(
         ok_i, imu, detail_i = _imu_begin() if forward else (False, None, "")
         if forward and HEADING_HOLD_ENABLED and not ok_i and HEADING_HOLD_REQUIRE_IMU:
             _safe_stop(m)
+            io.stats()["gyro_integration_valid"] = False
             return False, f"IMU_HEADING_HOLD_FAIL {detail_i}"
+
+        sampler = io.Yaw(imu, calibration.gz_bias) if ok_i else None
+        phase = 'forward_kick' if forward else 'backward_kick'
 
         def apply_forward_heading_hold(
             right_base_speed: int,
             left_base_speed: int,
-            dt: float,
+            step: float,
         ):
             nonlocal yaw_deg, max_abs_yaw_deg, drive_start
 
@@ -440,8 +457,8 @@ def _run_move(
                 m.motor_movement([m.M2], m.CW,  left_base_speed)
                 return
 
-            yaw_rate = _read_yaw_rate(imu, calibration.gz_bias)
-            yaw_deg += yaw_rate * dt
+            delta, _ = sampler.sample(phase, retry_allowed=step > .005)
+            yaw_deg += delta
             max_abs_yaw_deg = max(max_abs_yaw_deg, abs(yaw_deg))
 
             err = yaw_deg
@@ -470,22 +487,18 @@ def _run_move(
         if not forward:
             drive_start = time.monotonic()
         if forward:
-            t_prev = time.time()
             elapsed = 0.0
 
             while elapsed < kick_time_sec:
                 step = min(MOVE_DT_SEC, kick_time_sec - elapsed)
-                t_now = time.time()
-                dt = t_now - t_prev
-                t_prev = t_now
 
                 apply_forward_heading_hold(
                     calibration.forward_kick_right_speed,
                     calibration.forward_kick_left_speed,
-                    dt,
+                    step,
                 )
 
-                time.sleep(step)
+                time.sleep(max(0., step - (sampler.overhead if sampler else 0.)))
                 elapsed += step
 
         else:
@@ -497,23 +510,20 @@ def _run_move(
         # -------------------------------------------------
         # Cruise phase
         # -------------------------------------------------
+        phase = 'forward_cruise' if forward else 'backward_cruise'
         if forward:
-            t_prev = time.time()
             elapsed = 0.0
 
             while elapsed < cruise_time:
                 step = min(MOVE_DT_SEC, cruise_time - elapsed)
-                t_now = time.time()
-                dt = t_now - t_prev
-                t_prev = t_now
 
                 apply_forward_heading_hold(
                     right_cruise_speed,
                     left_cruise_speed,
-                    dt,
+                    step,
                 )
 
-                time.sleep(step)
+                time.sleep(max(0., step - (sampler.overhead if sampler else 0.)))
                 elapsed += step
 
         else:
@@ -543,15 +553,17 @@ def _run_move(
         )
 
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return False, f"MOVE_EXEC_FAIL {e}"
+        return False, "MOVE_EXEC_FAIL " + _drive_error(e, phase)
 
     finally:
         # Calibration is interactive, so Ctrl+C or another Python-level exit
         # must not leave forward or backward motor drive active.
         try:
             _stop_and_close(m, imu)
+            stop = io.stats()['motor_stops'][-1]
+            if completed and stop['elapsed_ms'] > 60:
+                completed = False
+                raise DelayedStop("MOTOR_STOP_DELAYED: position uncertain")
         finally:
             ended = time.monotonic()
             if drive_start is not None:
@@ -568,6 +580,7 @@ def _run_move(
                 )
 
 
+@io.command_scope
 def _run_turn_measured(
     left: bool,
     angle_deg: float,
@@ -592,6 +605,7 @@ def _run_turn_measured(
     if not ok_m:
         return _TurnExecution(False, detail_m, 0.0)
 
+    phase = "initialization"
     drive_start = None
     completed = False
     imu = None
@@ -599,6 +613,7 @@ def _run_turn_measured(
     try:
         ok_i, imu, detail_i = _imu_begin()
         if not ok_i:
+            io.stats()["gyro_integration_valid"] = False
             _safe_stop(m)
             return _TurnExecution(False, detail_i, 0.0)
     
@@ -611,7 +626,7 @@ def _run_turn_measured(
         # zero angle and timer BEFORE moving
         yaw_deg = 0.0
         turn_started_at = time.monotonic()
-        t_prev = turn_started_at
+        sampler = io.Yaw(imu, calibration.gz_bias, turning=True)
         progress_history: Deque[Tuple[float, float]] = deque(
             [(turn_started_at, 0.0)]
         )
@@ -672,6 +687,7 @@ def _run_turn_measured(
         # Legacy drivetrains retain their stronger fixed kick.  The balanced
         # timed drivetrain starts directly at its calibrated turn speed.
         drive_start = time.monotonic()
+        phase = 'turn_kick'
         if turn_kick_time_sec > 0.0:
             if left:
                 m.motor_movement([m.M1], m.CCW, turn_kick_speed)
@@ -682,13 +698,10 @@ def _run_turn_measured(
 
             t_kick_start = turn_started_at
             while True:
-                t_now = time.monotonic()
-                dt = t_now - t_prev
-                t_prev = t_now
-
-                yaw_rate = _read_yaw_rate(imu, calibration.gz_bias)
-                yaw_deg += yaw_rate * dt
-
+                delta, t_now = sampler.sample(
+                    phase, abs(target_yaw - yaw_deg) - stop_margin_deg,
+                    turn_started_at + TURN_TIMEOUT_SEC)
+                yaw_deg += delta
                 elapsed_sec = t_now - turn_started_at
                 if target_reached():
                     completed = True
@@ -706,7 +719,7 @@ def _run_turn_measured(
                     return _TurnExecution(
                         False,
                         fail_detail("TURN_TIMEOUT", "kick", elapsed_sec),
-                        yaw_deg,
+                        yaw_deg, recoverable=True,
                     )
                 is_stalled, window_progress, window_sec = check_stall(t_now)
                 if is_stalled:
@@ -719,7 +732,7 @@ def _run_turn_measured(
                             window_progress,
                             window_sec,
                         ),
-                        yaw_deg,
+                        yaw_deg, recoverable=True,
                     )
 
                 if (t_now - t_kick_start) >= turn_kick_time_sec:
@@ -727,7 +740,7 @@ def _run_turn_measured(
 
                 time.sleep(TURN_DT)
 
-        # cruise phase
+        phase = 'turn_cruise'
         if left:
             m.motor_movement([m.M1], m.CCW, turn_cruise_speed)
             m.motor_movement([m.M2], m.CCW, turn_cruise_speed)
@@ -736,13 +749,10 @@ def _run_turn_measured(
             m.motor_movement([m.M2], m.CW, turn_cruise_speed)
 
         while True:
-            t_now = time.monotonic()
-            dt = t_now - t_prev
-            t_prev = t_now
-
-            yaw_rate = _read_yaw_rate(imu, calibration.gz_bias)
-            yaw_deg += yaw_rate * dt
-
+            delta, t_now = sampler.sample(
+                phase, abs(target_yaw - yaw_deg) - stop_margin_deg,
+                turn_started_at + TURN_TIMEOUT_SEC)
+            yaw_deg += delta
             elapsed_sec = t_now - turn_started_at
             # Completion takes precedence over timeout or stall at a boundary.
             if target_reached():
@@ -751,7 +761,7 @@ def _run_turn_measured(
                 return _TurnExecution(
                     False,
                     fail_detail("TURN_TIMEOUT", "cruise", elapsed_sec),
-                    yaw_deg,
+                    yaw_deg, recoverable=True,
                 )
             is_stalled, window_progress, window_sec = check_stall(t_now)
             if is_stalled:
@@ -764,7 +774,7 @@ def _run_turn_measured(
                         window_progress,
                         window_sec,
                     ),
-                    yaw_deg,
+                    yaw_deg, recoverable=True,
                 )
 
             time.sleep(TURN_DT)
@@ -782,13 +792,18 @@ def _run_turn_measured(
         )
 
     except Exception as e:
-        return _TurnExecution(False, f"TURN_EXEC_FAIL {e}", yaw_deg)
+        return _TurnExecution(False, "TURN_EXEC_FAIL " + _drive_error(e, phase), yaw_deg)
 
     finally:
         # Every exit path—including timeout, sensor exception, or normal
         # completion—must remove motor drive before returning to the agent.
         try:
             _stop_and_close(m, imu)
+            stop = io.stats()['motor_stops'][-1]
+            if completed and stop['elapsed_ms'] > 30:
+                completed = False
+                io.stats()['gyro_integration_valid'] = False
+                raise DelayedStop("MOTOR_STOP_DELAYED: angle uncertain")
         finally:
             ended = time.monotonic()
             if drive_start is not None:
@@ -815,11 +830,17 @@ def _run_turn(
 
 
 def move_forward(distance_m: float, move_profile: str | None = None) -> Tuple[bool, str]:
-    return _run_move(forward=True, distance_m=distance_m, move_profile=move_profile)
+    try:
+        return _run_move(forward=True, distance_m=distance_m, move_profile=move_profile)
+    except DelayedStop as exc:
+        return False, f"MOVE_EXEC_FAIL {exc}"
 
 
 def move_backward(distance_m: float, move_profile: str | None = None) -> Tuple[bool, str]:
-    return _run_move(forward=False, distance_m=distance_m, move_profile=move_profile)
+    try:
+        return _run_move(forward=False, distance_m=distance_m, move_profile=move_profile)
+    except DelayedStop as exc:
+        return False, f"MOVE_EXEC_FAIL {exc}"
 
 
 def turn_left(
@@ -909,6 +930,7 @@ def _execute_signed_leg(
         result.ok,
         f"{prefix} {result.detail}",
         result.measured_yaw_deg,
+        result.recoverable,
     )
 
 
@@ -943,10 +965,11 @@ def _execute_plan_without_retry(
     )
 
 
+@io.command_scope
 def _run_signed_turn_with_recovery(angle_deg: float) -> Tuple[bool, str]:
     """Reach one final orientation with at most one residual-yaw recovery.
 
-    If an original leg fails, its partial measured yaw is retained, remaining
+    Only measured stall/timeout failures permit recovery. The remaining
     original legs are abandoned, and attempt 2 is replanned directly to the
     original logical target.  Attempt 2 may be composite but is never retried.
     """
@@ -969,6 +992,11 @@ def _run_signed_turn_with_recovery(angle_deg: float) -> Tuple[bool, str]:
                 _sleep_checked(SMALL_TURN_BETWEEN_LEGS_SEC)
             continue
 
+        # Only a measured mechanical shortfall may enter residual recovery.
+        if (not result.recoverable or not motor_stop_confirmed()
+                or not io.stats()['gyro_integration_valid']
+                or io.stats()['motor_stops'][-1]['attempts'] != 1):
+            return False, "TURN_EXEC_FAIL " + " ".join(attempt1_details)
         residual_angle = angle_deg - measured_total
         if abs(residual_angle) < MIN_TURN_ANGLE_DEG:
             _sleep_checked(SMALL_TURN_FINAL_SETTLE_SEC)

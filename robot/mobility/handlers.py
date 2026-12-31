@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
+from robot.mobility import motion_io
 from robot.mobility.motion import (
     motor_stop_confirmed,
     reset_stop_evidence,
@@ -52,6 +53,7 @@ def get_mobility_report_payload():
 
         return {
             **({"move2scan": state["move2scan"]} if state.get("move2scan") else {}),
+            **({"motion_io": state["motion_io"]} if state.get("motion_io") else {}),
             "motor_stop_confirmed": state.get("motor_stop_confirmed") is True,
             "last_command": state.get("last_command", ""),
             "last_command_args": state.get("last_command_args", {}),
@@ -79,6 +81,7 @@ def mark_mobility_report_sent():
             return
 
         state["pending_report"] = False
+        state.pop("motion_io", None)
         state.pop("move2scan", None)
         STATE_PATH.write_text(
             json.dumps(state, ensure_ascii=False, indent=2),
@@ -141,6 +144,7 @@ def _append_event(event: str, data: Dict[str, Any]) -> None:
 def _set_busy(command: str, args: Dict[str, Any]) -> None:
     state = _load_state()
     _inline.args = args
+    state.pop("motion_io", None)
     _inline.result = None
     state.pop("move2scan", None)
     if command != "mobility.report.location":
@@ -174,6 +178,7 @@ def _finish_state(
 ) -> None:
     state = _load_state()
     if state.get("last_command") != "mobility.report.location":
+        state["motion_io"] = motion_io.stats()
         state["motor_stop_confirmed"] = motor_stop_confirmed()
     state["busy"] = False
     state["last_command_finished_ts"] = _now_ts()
@@ -196,6 +201,7 @@ def _finish_state(
             "exec_status": exec_status,
             "error_code": error_code,
             "error_detail": error_detail,
+            "motion_io": state.get("motion_io"),
         },
     )
 
@@ -372,6 +378,7 @@ def _finalize_with_location(movement=None) -> Tuple[bool, str]:
     return True, "location_capture_done"
 
 
+@motion_io.command_scope
 def _execute_turn_only(
     command_name: str,
     args: Dict[str, Any],
@@ -418,6 +425,7 @@ def _turn_kind(detail):
     return "other"  # including residual retries
 
 
+@motion_io.command_scope
 def _execute_turn_move_turn(
     command_name: str,
     args: Dict[str, Any],

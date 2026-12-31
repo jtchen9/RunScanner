@@ -39,6 +39,18 @@ try:
 except:
     pass
 
+class MotorWriteFailure(OSError):
+  def __init__(self, reg, buf, cause):
+    self.register = reg
+    self.channel = {15: 1, 16: 1, 18: 2, 19: 2}.get(reg)
+    self.operation = ('speed' if reg in (16, 19) else
+                      'direction' if self.channel else 'configuration')
+    self.requested = list(buf)
+    super().__init__(getattr(cause, "errno", None),
+                     f"motor {self.operation} channel={self.channel} "
+                     f"reg={reg:#x} value={buf}: {cause}")
+
+
 class DFRobot_DC_Motor:
 
   _STEPPER_COUNT = 1
@@ -102,6 +114,8 @@ class DFRobot_DC_Motor:
       @return   Board status
     '''
     pid = self._read_bytes(self._REG_PID, 1)
+    if self.last_operate_status != self.STA_OK:
+      return self.last_operate_status
     vid = self._read_bytes(self._REG_PVD, 1)
     if self.last_operate_status == self.STA_OK:
       if pid[0] != self._REG_DEF_PID:
@@ -198,13 +212,11 @@ class DFRobot_DC_Motor:
       @param speed         Motor pwm duty cycle, in range 0 to 100, otherwise no effective
     '''
     reset_stop_evidence()
-    if orientation != self.CW and orientation != self.CCW:
+    channels = list(self._parse_id(id))
+    if not channels or orientation not in (self.CW, self.CCW) or not 0 <= speed <= 100:
       self.last_operate_status = self.STA_ERR_PARAMETER
-      return
-    if speed > 100.0 or speed < 0.0:
-      self.last_operate_status = self.STA_ERR_PARAMETER
-      return
-    for i in self._parse_id(id):
+      raise ValueError("Invalid drive parameters")
+    for i in channels:
       reg = self._REG_MOTOR1_ORIENTATION + (i - 1) * 3
       self._write_bytes(reg, [orientation])
       self._write_bytes(reg + 1, [int(speed), int((speed * 10) % 10)])
@@ -215,17 +227,20 @@ class DFRobot_DC_Motor:
       @param id   Motor list, items in range 1 to 2, or id = self.ALL
     '''
     reset_stop_evidence()
-    # _write_bytes records I2C failure in last_operate_status. Check EVERY
-    # channel before the next write can overwrite it. Attempt both even if
-    # the first failed, then let motion._safe_stop retry the entire stop.
+    # A failed M1 STOP must never prevent the M2 STOP.
     failed = []
     for i in self._parse_id(id):
-      self._write_bytes(self._REG_MOTOR1_ORIENTATION + 3 * (i - 1), [self.STOP])
-      if self.last_operate_status != self.STA_OK:
-        failed.append(i)
+      try:
+        self._write_bytes(self._REG_MOTOR1_ORIENTATION + 3 * (i - 1), [self.STOP])
+        if self.last_operate_status != self.STA_OK:
+          raise OSError("bad STOP status")
+      except Exception as exc:
+        failed.append((i, exc))
     if failed:
       self.last_operate_status = self.STA_ERR_DEVICE_NOT_DETECTED
-      raise OSError(f"Motor stop write failed on channels {failed}")
+      error = OSError(getattr(failed[0][1], "errno", None), f"Motor stop failed: {failed}")
+      error.channels = [i for i, _ in failed]
+      raise error from failed[0][1]
     if id == self.ALL:
       _stop_evidence.confirmed = True
 
@@ -269,8 +284,8 @@ class DFRobot_DC_Motor_IIC(DFRobot_DC_Motor):
     try:
       self._bus.write_i2c_block_data(self._addr, reg, buf)
       self.last_operate_status = self.STA_OK
-    except:
-      pass
+    except Exception as exc:
+      raise MotorWriteFailure(reg, buf, exc) from exc
 
   def _read_bytes(self, reg, len):
     self.last_operate_status = self.STA_ERR_DEVICE_NOT_DETECTED
@@ -278,5 +293,6 @@ class DFRobot_DC_Motor_IIC(DFRobot_DC_Motor):
       rslt = self._bus.read_i2c_block_data(self._addr, reg, len)
       self.last_operate_status = self.STA_OK
       return rslt
-    except:
+    except OSError as exc:
+      self.read_error = exc
       return [0] * len
