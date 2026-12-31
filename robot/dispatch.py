@@ -191,7 +191,7 @@ def dispatch(
     if category == "mobility":
         from tools.mechanical_workload import command
         from robot.mobility.handlers import inline_context
-        args = {k: v for k, v in args.items() if k not in ("_m2s_capture", "_m2s_token")}
+        args = {k: v for k, v in args.items() if k not in ("_m2s_capture", "_m2s_token", "_m2s_c5")}
         if cmd_fields.get("m2s_token"):
             args = dict(args, _m2s_token=cmd_fields["m2s_token"],
                         _m2s_capture=cmd_fields.get("m2s_capture") == "1")
@@ -201,7 +201,7 @@ def dispatch(
                 return ("ok" if ok else "error"), detail
 
             if action == "mobility.turn_move_turn.forward":
-                ok, detail = exec_mobility_turn_move_turn_forward(args)
+                ok, detail = exec_mobility_turn_move_turn_forward(args, c5=cmd_fields.get("m2s_c5"))
                 return ("ok" if ok else "error"), detail
 
             if action == "mobility.turn_move_turn.backward":

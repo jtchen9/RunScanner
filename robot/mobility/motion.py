@@ -273,6 +273,17 @@ def _safe_stop(m) -> Tuple[bool, str]:
                   file=sys.stderr, flush=True)
 
 
+def confirm_stationary_stop() -> Tuple[bool, str]:
+    """Use the R04 STOP path without drive initialization or speed writes."""
+    if _MOTOR_STOP_FAILURE_LATCHED:
+        return False, "motor_start_blocked_after_critical_stop_failure"
+    motor = DFRobot_DC_Motor_IIC(BUS, ADDR)
+    try:
+        return _safe_stop(motor)
+    finally:
+        _close_bus(motor)
+
+
 def _drive_error(exc, phase):
     if isinstance(exc, MotorWriteFailure):
         io.stats().update(motor_error_phase=phase, motor_error_errno=exc.errno,

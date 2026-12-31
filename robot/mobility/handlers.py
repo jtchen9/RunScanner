@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
-from robot.mobility import motion_io
+from robot.mobility import motion, motion_io
 from robot.mobility.motion import (
     motor_stop_confirmed,
     reset_stop_evidence,
@@ -434,6 +434,7 @@ def _execute_turn_move_turn(
     distance_m: float,
     post_angle: float,
     move_profile: str = "default",
+    short_turn=None,
 ) -> Tuple[bool, str]:
     with _LOCK:
         if _is_busy():
@@ -441,6 +442,27 @@ def _execute_turn_move_turn(
         _set_busy(command_name, args)
 
     try:
+        if short_turn is not None:
+            if short_turn:
+                ok, detail = _run_signed_turn(short_turn)
+            else:
+                # No drive writes. Obtain fresh two-channel STOP evidence for S3.
+                ok, detail = motion.confirm_stationary_stop()
+                if ok:
+                    detail = "turn_noop stationary"
+            if not ok or not motor_stop_confirmed():
+                error = detail if not ok else "C5 stop unconfirmed"
+                _finish_state(exec_status="error", error_code="TURN_EXEC_FAIL",
+                              error_detail=error, location_result=None)
+                return False, error
+            return _finalize_with_location({
+                "c5": "combined" if short_turn else "stationary",
+                "requested_pre_deg": pre_angle, "requested_post_deg": post_angle,
+                "pre_deg": short_turn, "pre_kind": _turn_kind(detail),
+                "post_deg": 0.0, "post_kind": "none", "max_move_yaw_deg": None,
+                "distance_m": distance_m, "skipped": True,
+            })
+
         # 1) pre-turn
         ok_pre, pre_detail = _run_signed_turn(pre_angle)
         if not ok_pre:
@@ -537,7 +559,7 @@ def exec_mobility_turn(args: Dict[str, Any]) -> Tuple[bool, str]:
     )
 
 
-def exec_mobility_turn_move_turn_forward(args: Dict[str, Any]) -> Tuple[bool, str]:
+def exec_mobility_turn_move_turn_forward(args: Dict[str, Any], *, c5=None) -> Tuple[bool, str]:
     ok_pre, pre_angle, detail_pre = _parse_signed_angle(args, "pre_angle")
     if not ok_pre:
         return _fail_immediate("BAD_COMMAND_ARGS", detail_pre)
@@ -562,6 +584,21 @@ def exec_mobility_turn_move_turn_forward(args: Dict[str, Any]) -> Tuple[bool, st
     # Offset is applied locally only to an actual forward translation.
     if not all(math.isfinite(v) for v in (pre_angle, post_angle, distance_m)) or max(abs(pre_angle), abs(post_angle)) > 360:
         return _fail_immediate("BAD_COMMAND_ARGS", "invalid forward motion geometry")
+    short_turn = None
+    if (c5 in ("hold", "combine") and args.get("_m2s_token") and args.get("_m2s_capture") is True
+            and move_profile == "default" and profile.uses_balanced_timed_v2
+            and motion.MIN_MOVE_DISTANCE_M <= distance_m < profile.minimum_move_distance_m
+            and distance_m <= motion.MAX_MOVE_DISTANCE_M):
+        net = (pre_angle + post_angle + 180) % 360 - 180
+
+        def cost(angle):
+            return sum(map(abs, motion._signed_turn_plan(angle)))
+
+        if c5 == "hold" and abs(net) < 30:
+            short_turn = 0.0
+        elif cost(net) <= cost(pre_angle) + cost(post_angle):
+            short_turn = net if cost(net) else 0.0
+
     if profile.uses_balanced_timed_v2 and distance_m >= profile.minimum_move_distance_m:
         offset = profile.travel_heading_offset_deg
         if offset:
@@ -575,6 +612,7 @@ def exec_mobility_turn_move_turn_forward(args: Dict[str, Any]) -> Tuple[bool, st
         command_name="mobility.turn_move_turn.forward",
         args=args,
         forward=True,
+        short_turn=short_turn,
         pre_angle=pre_angle,
         distance_m=distance_m,
         post_angle=post_angle,
