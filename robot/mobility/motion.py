@@ -18,6 +18,30 @@ from robot.mobility.calibration_registry import (
 
 TOF_STOP_THRESHOLD_MM = 300
 MOVE_DT_SEC = 0.05
+FORWARD_YAW_WARNING_DEG = 10.0
+FORWARD_YAW_STOP_DEG = 25.0
+
+
+class ForwardYawExceeded(RuntimeError):
+    """Abort the drive before another speed write. STOP runs in finally."""
+
+
+def _observe_forward_yaw(record, yaw, elapsed, saturated):
+    import math
+    if not math.isfinite(yaw):
+        io.stats()["gyro_integration_valid"] = False
+        raise RuntimeError("invalid forward yaw")
+    if record.pop("_saturated", False):
+        record["saturated_s"] += max(0., elapsed - record["elapsed_s"])
+    record.update(elapsed_s=elapsed, signed_deg=yaw,
+                  peak_deg=max(record["peak_deg"], abs(yaw)))
+    if abs(yaw) >= FORWARD_YAW_WARNING_DEG:
+        record.setdefault("warning_at_s", elapsed)
+    if abs(yaw) >= FORWARD_YAW_STOP_DEG:
+        record["aborted"] = True
+        raise ForwardYawExceeded
+    record["_saturated"] = saturated
+
 TOF_FAIL_CONSEC_LIMIT = 3
 TOF_RECOVERY_SLEEP_SEC = 0.25
 # =========================================================
@@ -459,6 +483,11 @@ def _run_move(
             io.stats()["gyro_integration_valid"] = False
             return False, f"IMU_HEADING_HOLD_FAIL {detail_i}"
 
+        guard = None
+        if forward and profile == MOVE_PROFILE_DEFAULT:
+            guard = dict(requested_m=distance_m, elapsed_s=0., peak_deg=0.,
+                         saturated_s=0., aborted=False)
+            io.stats()["forward_yaw"] = guard
         sampler = io.Yaw(imu, calibration.gz_bias) if ok_i else None
         phase = 'forward_kick' if forward else 'backward_kick'
 
@@ -489,6 +518,11 @@ def _run_move(
                     -heading_hold_max_correction,
                     min(heading_hold_max_correction, corr),
                 )
+
+            if guard is not None:
+                elapsed_drive = 0. if drive_start is None else time.monotonic() - drive_start
+                _observe_forward_yaw(guard, yaw_deg, elapsed_drive,
+                                     0 < heading_hold_max_correction <= abs(corr))
 
             # Positive yaw = robot turned right.
             # Correct by turning left: right wheel faster, left wheel slower.
@@ -571,6 +605,8 @@ def _run_move(
             f"{calibration.detail()}"
         )
 
+    except ForwardYawExceeded:
+        return False, f"FORWARD_YAW_EXCEEDED signed_deg={yaw_deg:.3f}"
     except Exception as e:
         return False, "MOVE_EXEC_FAIL " + _drive_error(e, phase)
 
@@ -580,7 +616,9 @@ def _run_move(
         try:
             _stop_and_close(m, imu)
             stop = io.stats()['motor_stops'][-1]
-            if completed and stop['elapsed_ms'] > 60:
+            evidence = io.stats().get("forward_yaw", {})
+            evidence.pop("_saturated", None)
+            if (completed or evidence.get("aborted")) and stop['elapsed_ms'] > 60:
                 completed = False
                 io.fault("motor_stop_delayed")
                 raise DelayedStop("MOTOR_STOP_DELAYED: position uncertain")

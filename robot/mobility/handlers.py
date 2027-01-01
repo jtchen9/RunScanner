@@ -177,7 +177,7 @@ def _finish_state(
     location_result: Dict[str, Any] | None,
 ) -> None:
     state = _load_state()
-    if state.get("last_command") != "mobility.report.location":
+    if state.get("last_command") != "mobility.report.location" or motion_io.stats().get("stationary_short_move"):
         state["motion_io"] = motion_io.stats()
         state["motor_stop_confirmed"] = motor_stop_confirmed()
     state["busy"] = False
@@ -445,6 +445,8 @@ def _execute_turn_move_turn(
 
     try:
         if short_turn is not None:
+            if not short_turn:
+                motion_io.stats()["stationary_short_move"] = True
             if short_turn:
                 ok, detail = _run_signed_turn(short_turn, "combined")
             else:
@@ -485,7 +487,9 @@ def _execute_turn_move_turn(
             move_profile=move_profile,
         )       
         if not ok_move:
-            if move_detail.startswith("COLLISION_BLOCKED_AT_START"):
+            if move_detail.startswith("FORWARD_YAW_EXCEEDED"):
+                err_code = "FORWARD_YAW_EXCEEDED"
+            elif move_detail.startswith("COLLISION_BLOCKED_AT_START"):
                 err_code = "COLLISION_BLOCKED_AT_START"
             elif move_detail.startswith("COLLISION_STOP_DURING_MOVE"):
                 err_code = "COLLISION_STOP_DURING_MOVE"
@@ -587,7 +591,7 @@ def exec_mobility_turn_move_turn_forward(args: Dict[str, Any], *, c5=None) -> Tu
     if not all(math.isfinite(v) for v in (pre_angle, post_angle, distance_m)) or max(abs(pre_angle), abs(post_angle)) > 360:
         return _fail_immediate("BAD_COMMAND_ARGS", "invalid forward motion geometry")
     short_turn = None
-    if (c5 in ("hold", "combine") and args.get("_m2s_token") and args.get("_m2s_capture") is True
+    if (c5 in ("stationary", "hold", "combine") and args.get("_m2s_token") and args.get("_m2s_capture") is True
             and move_profile == "default" and profile.uses_balanced_timed_v2
             and motion.MIN_MOVE_DISTANCE_M <= distance_m < profile.minimum_move_distance_m
             and distance_m <= motion.MAX_MOVE_DISTANCE_M):
@@ -596,7 +600,7 @@ def exec_mobility_turn_move_turn_forward(args: Dict[str, Any], *, c5=None) -> Tu
         def cost(angle):
             return sum(map(abs, motion._signed_turn_plan(angle)))
 
-        if c5 == "hold" and abs(net) < 30:
+        if c5 == "stationary" or (c5 == "hold" and abs(net) < 30):
             short_turn = 0.0
         elif cost(net) <= cost(pre_angle) + cost(post_angle):
             short_turn = net if cost(net) else 0.0
@@ -658,13 +662,22 @@ def exec_mobility_turn_move_turn_backward(args: Dict[str, Any]) -> Tuple[bool, s
     )
 
 
-def exec_mobility_report_location(args: Dict[str, Any]) -> Tuple[bool, str]:
+@motion_io.command_scope
+def exec_mobility_report_location(args: Dict[str, Any], *, c5=None) -> Tuple[bool, str]:
     with _LOCK:
         if _is_busy():
             return _fail_immediate("MOBILITY_BUSY", "mobility.report.location ignored while busy")
         _set_busy("mobility.report.location", args)
 
     try:
+        if c5 == "stationary" and args.get("_m2s_token") and args.get("_m2s_capture") is True:
+            # An NMS-side zero-distance scan also needs current STOP evidence.
+            motion_io.stats()["stationary_short_move"] = True
+            reset_stop_evidence()
+            ok, detail = motion.confirm_stationary_stop()
+            if not ok or not motor_stop_confirmed():
+                _finish_state("error", "STATIONARY_STOP_UNCONFIRMED", detail, None)
+                return False, detail
         ok_final, final_detail = _finalize_with_location()
         if not ok_final:
             return False, final_detail

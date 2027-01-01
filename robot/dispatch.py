@@ -209,7 +209,7 @@ def dispatch(
                 return ("ok" if ok else "error"), detail
 
             if action == "mobility.report.location":
-                ok, detail = exec_mobility_report_location(args)
+                ok, detail = exec_mobility_report_location(args, c5=cmd_fields.get("m2s_c5"))
                 return ("ok" if ok else "error"), detail
 
             return "error", f"unknown mobility action: {action}"
