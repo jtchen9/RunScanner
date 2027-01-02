@@ -129,7 +129,9 @@ def dispatch(
         return ("ok" if ok else "error"), detail
 
     if action == "scan.once":
-        ok, detail = exec_scan_once()
+        if not isinstance(args, dict):
+            return "error", "scan.once requires an argument object"
+        ok, detail = exec_scan_once(args.get("purpose", "measurement"))
         return ("ok" if ok else "error"), detail
 
     # ======================

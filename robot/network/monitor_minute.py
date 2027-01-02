@@ -102,7 +102,7 @@ def publish(report):
         os.close(fd)
 
 
-def collect(scheduled_epoch=None, config=None, *, inline=False, slot=None):
+def collect(scheduled_epoch=None, config=None, *, inline=False, slot=None, purpose="measurement"):
     config = CONFIG if config is None else config
     directories()
     if len(list(PENDING.glob('*.json'))) >= 2000:
@@ -117,6 +117,8 @@ def collect(scheduled_epoch=None, config=None, *, inline=False, slot=None):
     if not inline:
         # Survey cadence is not a counter integration window.
         report['trigger'] = 'periodic' if slot else 'once'
+        if not slot:
+            report['purpose'] = purpose
         if slot:
             report['survey_timing'] = slot
     session = None
@@ -162,7 +164,9 @@ def collect(scheduled_epoch=None, config=None, *, inline=False, slot=None):
     return report
 
 
-def main(mode, *, inline=False):
+def main(mode, *, inline=False, purpose="measurement"):
+    if purpose not in ("measurement", "warmup") or (purpose == "warmup" and (mode != "once" or inline)):
+        raise ValueError("Warm-up requires a standalone one-shot scan")
     if mode not in ('once', 'loop'):
         raise ValueError('Use once or loop')
     if os.geteuid() != 0:
@@ -176,7 +180,7 @@ def main(mode, *, inline=False):
             print('SCAN_DEFERRED: scanner-poller already running', flush=True)
             return 75
         if mode == 'once':
-            report = collect(time.time(), scan_config(), inline=inline)
+            report = collect(time.time(), scan_config(), inline=inline, purpose=purpose)
             return 0 if report['status'] == 'completed' else 75 if report['status'] == 'skipped_busy' else 1
         previous = None
         while True:

@@ -47,17 +47,23 @@ def exec_scan_stop() -> Tuple[bool, str]:
     return (True, "stopped scanner-poller.service") if ok else (False, f"stop failed: {err or out}")
 
 
-def exec_scan_once() -> Tuple[bool, str]:
+def exec_scan_once(purpose: str = "measurement") -> Tuple[bool, str]:
     """Run one scan immediately (does not rely on systemd service)."""
     try:
         from robot.network.monitor_minute import enabled
+        if purpose not in ("measurement", "warmup"):
+            return False, "scan.once purpose must be measurement or warmup"
+        monitor = enabled()
+        if purpose == "warmup" and not monitor:
+            return False, "scan.once warmup requires AX210 monitor mode"
+        # Use the same fixed sudo command and stdin protocol as move2scan.
         cp = subprocess.run(
             ["/usr/bin/bash", SCAN_SCRIPT, "once"],
             check=False,
             capture_output=True,
             text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=300 if enabled() else 40,
+            input="warmup-v1\n" if purpose == "warmup" else "",
+            timeout=300 if monitor else 40,
         )
         if cp.returncode == 0:
             return True, "scan_once ok"
